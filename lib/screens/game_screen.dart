@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import '../data/game_data.dart';
+import '../services/audio_service.dart';
 
 class GameScreen extends StatefulWidget {
   final bool initialBlindMode;
@@ -10,65 +12,88 @@ class GameScreen extends StatefulWidget {
 }
 
 class _GameScreenState extends State<GameScreen> {
+  final AudioService _audioService = AudioService();
   late bool _isBlindMode;
   int _currentIndex = 0;
-  String _lastFeedback =
-      'Odaya hoş geldin. Kaydırarak gez, tek tıkla dinle, çift tıkla etkileşime gir, uzun basarak ipucu al.';
+  String _lastFeedback = GameData.storyIntro;
 
-  // TODO(Antigravity): feature/ai-audio-content merge edilince GameData.objects bağlanacak.
-  final List<String> _mockObjects = const [
-    'Okuma Masası (obj_1)',
-    'Camlı Kitap Dolabı (obj_2)',
-    'Duvar Kasası (obj_3)',
-    'Çıkış Kapısı (obj_4)',
-  ];
+  PuzzleObject get _currentObject => GameData.objects[_currentIndex];
 
   @override
   void initState() {
     super.initState();
     _isBlindMode = widget.initialBlindMode;
-    // TODO(Antigravity): AudioService.init() ve GameData.storyIntro seslendirmesi bağlanacak.
+    _initAudioAndSpeakIntro();
+  }
+
+  Future<void> _initAudioAndSpeakIntro() async {
+    await _audioService.init();
+    if (!mounted) return;
+    await _audioService.speak(GameData.storyIntro);
+  }
+
+  @override
+  void dispose() {
+    _audioService.stopSpeaking();
+    _audioService.dispose();
+    super.dispose();
   }
 
   void _updateFeedback(String message) {
     setState(() {
       _lastFeedback = message;
     });
-    // TODO(Antigravity): AudioService.speak(message) çağrılacak.
+    _audioService.speak(message);
   }
 
   void _onSwipe(DragEndDetails details) {
     final velocity = details.primaryVelocity ?? 0;
     if (velocity.abs() < 100) return;
 
+    final objectCount = GameData.objects.length;
     setState(() {
       if (velocity < 0) {
-        _currentIndex = (_currentIndex + 1) % _mockObjects.length;
+        _currentIndex = (_currentIndex + 1) % objectCount;
       } else {
-        _currentIndex =
-            (_currentIndex - 1 + _mockObjects.length) % _mockObjects.length;
+        _currentIndex = (_currentIndex - 1 + objectCount) % objectCount;
       }
     });
-    _updateFeedback(
-      'Şu an ${_mockObjects[_currentIndex]} üzerindesin. Etkileşim için çift tıkla.',
-    );
+    _audioService.playEffect('tap.mp3');
+    _updateFeedback(_currentObject.singleTapText);
   }
 
   void _onSingleTap() {
-    // TODO(Antigravity): AudioService.playEffect('tap.mp3') eklenecek.
-    _updateFeedback(
-      'Seçili nesne: ${_mockObjects[_currentIndex]}. İncelemek için çift tıkla.',
-    );
+    _audioService.playEffect('tap.mp3');
+    _updateFeedback(_currentObject.singleTapText);
   }
 
   void _onDoubleTap() {
-    // TODO(Antigravity): Zincir kilit kontrolü, obj_3 sesli şifre tuş takımı ve zafer ekranı bağlanacak.
-    _updateFeedback('${_mockObjects[_currentIndex]} ile etkileşime geçildi.');
+    // TODO(Antigravity): Zincir kilit kontrolü, obj_3 sesli şifre tuş takımı ve zafer ekranı sonraki adımlarda bağlanacak.
+    _updateFeedback(
+      '${_currentObject.name} ile etkileşim özelliği bir sonraki adımda eklenecek.',
+    );
   }
 
   void _onLongPressHint() {
-    // TODO(Antigravity): GeminiService.getHint(...) çağrılacak ve yükleniyor geri bildirimi verilecek.
-    _updateFeedback('İpucu hazırlanıyor... (Gemini servisi bağlanacak)');
+    // TODO(Antigravity): GeminiService.getHint(...) sonraki adımda bağlanacak.
+    _updateFeedback(
+      '${_currentObject.name} için yapay zekâ ipucu özelliği yakında eklenecek.',
+    );
+  }
+
+  IconData _iconForObject(String objectId) {
+    switch (objectId) {
+      case 'obj_1':
+        return Icons.table_restaurant;
+      case 'obj_2':
+        return Icons.menu_book;
+      case 'obj_3':
+        return Icons.lock_outline;
+      case 'obj_4':
+        return Icons.door_front_door_outlined;
+      default:
+        return Icons.search;
+    }
   }
 
   @override
@@ -79,7 +104,7 @@ class _GameScreenState extends State<GameScreen> {
         backgroundColor: _isBlindMode ? Colors.black : const Color(0xFF1E1E1E),
         elevation: 0,
         title: Text(
-          _isBlindMode ? '' : 'Gece Yarısı Kütüphanesi',
+          _isBlindMode ? '' : GameData.gameTitle,
           style: const TextStyle(fontSize: 18),
         ),
         actions: [
@@ -117,41 +142,89 @@ class _GameScreenState extends State<GameScreen> {
   }
 
   Widget _buildVisualView() {
+    final currentObject = _currentObject;
+
     return Padding(
       padding: const EdgeInsets.all(24.0),
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          Text(
+            '${_currentIndex + 1} / ${GameData.objects.length}',
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              fontSize: 13,
+              color: Colors.amber,
+              fontWeight: FontWeight.w600,
+              letterSpacing: 1.2,
+            ),
+          ),
+          const SizedBox(height: 10),
           Container(
             height: 220,
             decoration: BoxDecoration(
-              color: Colors.white10,
+              color: const Color(0xFF222222),
               borderRadius: BorderRadius.circular(16),
               border: Border.all(color: Colors.amber, width: 1.5),
             ),
-            child: Center(
-              child: Text(
-                _mockObjects[_currentIndex],
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                  fontSize: 22,
-                  fontWeight: FontWeight.bold,
-                ),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(14.5),
+              child: Image.asset(
+                currentObject.imagePath,
+                fit: BoxFit.cover,
+                width: double.infinity,
+                height: double.infinity,
+                errorBuilder: (context, error, stackTrace) {
+                  return Container(
+                    decoration: const BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: [Color(0xFF262626), Color(0xFF161616)],
+                      ),
+                    ),
+                    padding: const EdgeInsets.all(20),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(
+                          _iconForObject(currentObject.id),
+                          size: 64,
+                          color: Colors.amber,
+                        ),
+                        const SizedBox(height: 16),
+                        Text(
+                          currentObject.name,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            fontSize: 22,
+                            fontWeight: FontWeight.bold,
+                            color: Colors.white,
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                },
               ),
             ),
           ),
           const SizedBox(height: 24),
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: Colors.black45,
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Text(
-              _lastFeedback,
-              textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 16),
+          Flexible(
+            child: Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: Colors.black45,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: SingleChildScrollView(
+                child: Text(
+                  _lastFeedback,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(fontSize: 16, height: 1.4),
+                ),
+              ),
             ),
           ),
           const SizedBox(height: 20),
