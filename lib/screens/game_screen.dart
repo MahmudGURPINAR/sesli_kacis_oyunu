@@ -3,6 +3,7 @@ import '../data/game_data.dart';
 import '../services/audio_service.dart';
 import '../services/gemini_service.dart';
 import 'passcode_screen.dart';
+import 'victory_screen.dart';
 
 class GameScreen extends StatefulWidget {
   final bool initialBlindMode;
@@ -106,14 +107,51 @@ class _GameScreenState extends State<GameScreen> {
     setState(() {
       _solvedObjectIds.add(obj.id);
     });
-    _audioService.playEffect(
-      obj.id == 'obj_4' ? 'door_open.mp3' : 'success.mp3',
-    );
-    _updateFeedback(obj.solvedText);
 
-    if (obj.id == 'obj_4') {
-      // TODO(Antigravity): Adım 6'da zafer ekranına yönlendirme eklenecek.
+    if (obj.id == GameData.objects.last.id) {
+      _audioService.playEffect('door_open.mp3');
+      _openVictoryScreen(obj);
+      return;
     }
+
+    _audioService.playEffect('success.mp3');
+    _updateFeedback(obj.solvedText);
+  }
+
+  Future<void> _openVictoryScreen(PuzzleObject obj) async {
+    final String victoryText = GameData.victoryMessage.trim().isNotEmpty
+        ? GameData.victoryMessage
+        : obj.solvedText;
+
+    final String? action = await Navigator.push<String>(
+      context,
+      MaterialPageRoute<String>(
+        builder: (_) => VictoryScreen(
+          audioService: _audioService,
+          isBlindMode: _isBlindMode,
+          victoryText: victoryText,
+          victoryImagePath: 'assets/images/victory.png',
+        ),
+      ),
+    );
+
+    if (!mounted) return;
+
+    if (action == 'restart') {
+      _resetGame();
+    } else {
+      Navigator.pop(context);
+    }
+  }
+
+  void _resetGame() {
+    setState(() {
+      _solvedObjectIds.clear();
+      _currentIndex = 0;
+      _isHintLoading = false;
+      _lastFeedback = GameData.storyIntro;
+    });
+    _audioService.speak(GameData.storyIntro);
   }
 
   Future<void> _openPasscodeKeypad(PuzzleObject obj) async {
