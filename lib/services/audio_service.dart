@@ -7,6 +7,7 @@ import 'package:flutter_tts/flutter_tts.dart';
 class AudioService {
   final FlutterTts _flutterTts = FlutterTts();
   final AudioPlayer _effectPlayer = AudioPlayer();
+  int _speakToken = 0;
 
   /// TTS ayarları: Türkçe, hız 0.5, ses 1.0, ton 1.0
   Future<void> init() async {
@@ -15,18 +16,33 @@ class AudioService {
       await _flutterTts.setSpeechRate(0.5);
       await _flutterTts.setVolume(1.0);
       await _flutterTts.setPitch(1.0);
+      await _flutterTts.awaitSpeakCompletion(false);
       await _effectPlayer.setReleaseMode(ReleaseMode.stop);
     } catch (e) {
       debugPrint('AudioService.init hatası: $e');
     }
   }
 
-  /// Devam eden konuşmayı keser, sonra yeni metni seslendirir.
-  /// Böylece her yeni tıklamada sesler üst üste binmez.
-  Future<void> speak(String text) async {
+  Future<void> _safeStopTts() async {
     try {
-      await _flutterTts.stop();
-      if (text.trim().isEmpty) return;
+      await _flutterTts.stop().timeout(const Duration(milliseconds: 500));
+    } catch (e) {
+      debugPrint('AudioService TTS stop hatası: $e');
+    }
+  }
+
+  /// Devam eden konuşmayı keser, sonra yeni metni seslendirir.
+  /// Sıra sayacı ve kısa bekleme ile hızlı tıklamalarda TTS kilitlenmesini önler.
+  Future<void> speak(String text) async {
+    if (text.trim().isEmpty) return;
+
+    final int token = ++_speakToken;
+    await _safeStopTts();
+    await Future.delayed(const Duration(milliseconds: 80));
+
+    if (token != _speakToken) return;
+
+    try {
       await _flutterTts.speak(text);
     } catch (e) {
       debugPrint('AudioService.speak hatası: $e');
@@ -35,11 +51,8 @@ class AudioService {
 
   /// Konuşmayı anında durdurur.
   Future<void> stopSpeaking() async {
-    try {
-      await _flutterTts.stop();
-    } catch (e) {
-      debugPrint('AudioService.stopSpeaking hatası: $e');
-    }
+    _speakToken++;
+    await _safeStopTts();
   }
 
   /// Ses efektini çalar. Örnek: playEffect('tap.mp3')
@@ -55,8 +68,9 @@ class AudioService {
 
   /// Ekran kapanırken kaynakları serbest bırakmak için (isteğe bağlı).
   Future<void> dispose() async {
+    _speakToken++;
+    await _safeStopTts();
     try {
-      await _flutterTts.stop();
       await _effectPlayer.dispose();
     } catch (e) {
       debugPrint('AudioService.dispose hatası: $e');

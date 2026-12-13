@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
@@ -9,12 +11,23 @@ import '../data/game_data.dart';
 /// Gemini REST API ile oyuna özel, sesli okunmaya uygun ipucu üreten servis.
 class GeminiService {
   static const String _endpoint =
-      'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent';
+      'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent';
 
   static const Duration _timeout = Duration(seconds: 10);
+  static const Duration _retryDelay = Duration(milliseconds: 1500);
+  static const int _maxAttempts = 2;
 
   static const String _errorMessage =
       'Şu an ipucu sistemine ulaşılamıyor, lütfen internet bağlantını kontrol et.';
+
+  static const String _busyErrorMessage =
+      'Yapay zeka sunucusu şu an yoğun, birkaç saniye sonra tekrar dene.';
+
+  static const String _timeoutErrorMessage =
+      'Yapay zeka yanıt vermekte gecikti, birkaç saniye sonra tekrar dene.';
+
+  static const String _genericErrorMessage =
+      'İpucu şu an oluşturulamadı, lütfen birkaç saniye sonra tekrar dene.';
 
   /// Yapay zekânın oyun dışına çıkmasını engelleyen ana kural.
   static const String _guideRule =
@@ -41,7 +54,7 @@ class GeminiService {
       }
 
       final body = jsonEncode({
-        'system_instruction': {
+        'systemInstruction': {
           'parts': [
             {'text': _buildSystemPrompt()},
           ],
@@ -61,35 +74,68 @@ class GeminiService {
           },
         ],
         'generationConfig': {
-          'temperature': 0.7,
-          'maxOutputTokens': 256,
-          // Düşünme modunu kapatır: yanıt hızlanır ve 10 sn sınırına rahat sığar.
-          'thinkingConfig': {'thinkingBudget': 0},
+          'temperature': 0.4,
+          'maxOutputTokens': 150,
         },
       });
 
-      final response = await http
-          .post(
-            Uri.parse(_endpoint),
-            headers: {
-              'Content-Type': 'application/json; charset=utf-8',
-              'x-goog-api-key': apiKey.trim(),
-            },
-            body: body,
-          )
-          .timeout(_timeout);
+      http.Response? response;
+      for (int attempt = 1; attempt <= _maxAttempts; attempt++) {
+        response = await http
+            .post(
+              Uri.parse(_endpoint),
+              headers: {
+                'Content-Type': 'application/json',
+                'x-goog-api-key': apiKey.trim(),
+              },
+              body: body,
+            )
+            .timeout(_timeout);
 
-      if (response.statusCode != 200) {
-        debugPrint('GeminiService HTTP ${response.statusCode}: ${response.body}');
+        final isBusy = response.statusCode == 503 || response.statusCode == 429;
+        if (isBusy && attempt < _maxAttempts) {
+          debugPrint(
+            'GeminiService HTTP ${response.statusCode}, '
+            '${_retryDelay.inMilliseconds} ms sonra yeniden deneniyor...',
+          );
+          await Future<void>.delayed(_retryDelay);
+          continue;
+        }
+        break;
+      }
+
+      if (response == null) {
         return _errorMessage;
       }
 
+      if (response.statusCode == 503 || response.statusCode == 429) {
+        debugPrint(
+          'GeminiService HTTP ${response.statusCode}: ${response.body}',
+        );
+        return _busyErrorMessage;
+      }
+
+      if (response.statusCode != 200) {
+        debugPrint(
+          'GeminiService HTTP ${response.statusCode}: ${response.body}',
+        );
+        return _genericErrorMessage;
+      }
+
       final hint = _extractText(utf8.decode(response.bodyBytes));
-      return hint.isEmpty ? _errorMessage : hint;
-    } catch (e) {
-      // Timeout, internet yok, .env yüklenmemiş, JSON hatası vb. hepsi buraya düşer.
-      debugPrint('GeminiService hatası: $e');
+      return hint.isEmpty ? _genericErrorMessage : hint;
+    } on TimeoutException catch (e) {
+      debugPrint('GeminiService zaman aşımı: $e');
+      return _timeoutErrorMessage;
+    } on SocketException catch (e) {
+      debugPrint('GeminiService bağlantı hatası: $e');
       return _errorMessage;
+    } on http.ClientException catch (e) {
+      debugPrint('GeminiService istemci/ağ hatası: $e');
+      return _errorMessage;
+    } catch (e) {
+      debugPrint('GeminiService hatası: $e');
+      return _genericErrorMessage;
     }
   }
 
