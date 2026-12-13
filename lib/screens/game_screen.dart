@@ -13,11 +13,18 @@ class GameScreen extends StatefulWidget {
 
 class _GameScreenState extends State<GameScreen> {
   final AudioService _audioService = AudioService();
+  final Set<String> _solvedObjectIds = {};
   late bool _isBlindMode;
   int _currentIndex = 0;
   String _lastFeedback = GameData.storyIntro;
 
   PuzzleObject get _currentObject => GameData.objects[_currentIndex];
+
+  bool _isSolved(PuzzleObject obj) => _solvedObjectIds.contains(obj.id);
+
+  bool _isLocked(PuzzleObject obj) =>
+      obj.requiredItemId != null &&
+      !_solvedObjectIds.contains(obj.requiredItemId);
 
   @override
   void initState() {
@@ -68,9 +75,44 @@ class _GameScreenState extends State<GameScreen> {
   }
 
   void _onDoubleTap() {
-    // TODO(Antigravity): Zincir kilit kontrolü, obj_3 sesli şifre tuş takımı ve zafer ekranı sonraki adımlarda bağlanacak.
+    final obj = _currentObject;
+
+    if (_solvedObjectIds.contains(obj.id)) {
+      _audioService.playEffect('tap.mp3');
+      _updateFeedback(obj.alreadySolvedText);
+      return;
+    }
+
+    if (obj.requiredItemId != null &&
+        !_solvedObjectIds.contains(obj.requiredItemId)) {
+      _audioService.playEffect('error.mp3');
+      _updateFeedback(obj.lockedText);
+      return;
+    }
+
+    if (obj.passcode != null) {
+      _openPasscodeKeypad(obj);
+      return;
+    }
+
+    setState(() {
+      _solvedObjectIds.add(obj.id);
+    });
+    _audioService.playEffect(
+      obj.id == 'obj_4' ? 'door_open.mp3' : 'success.mp3',
+    );
+    _updateFeedback(obj.solvedText);
+
+    if (obj.id == 'obj_4') {
+      // TODO(Antigravity): Adım 6'da zafer ekranına yönlendirme eklenecek.
+    }
+  }
+
+  void _openPasscodeKeypad(PuzzleObject obj) {
+    // TODO(Antigravity): Adım 4'te sesli şifre tuş takımı bu metoda bağlanacak.
+    _audioService.playEffect('tap.mp3');
     _updateFeedback(
-      '${_currentObject.name} ile etkileşim özelliği bir sonraki adımda eklenecek.',
+      '${obj.name} şifre bekliyor. Sesli şifre tuş takımı bir sonraki adımda eklenecek.',
     );
   }
 
@@ -143,6 +185,31 @@ class _GameScreenState extends State<GameScreen> {
 
   Widget _buildVisualView() {
     final currentObject = _currentObject;
+    final bool solved = _isSolved(currentObject);
+    final bool locked = _isLocked(currentObject);
+    final bool needsPasscode = !solved && !locked && currentObject.passcode != null;
+
+    final String statusLabel;
+    final Color statusColor;
+    final IconData statusIcon;
+
+    if (solved) {
+      statusLabel = 'Çözüldü';
+      statusColor = Colors.greenAccent;
+      statusIcon = Icons.check_circle_outline;
+    } else if (locked) {
+      statusLabel = 'Kilitli';
+      statusColor = Colors.redAccent;
+      statusIcon = Icons.lock_outline;
+    } else if (needsPasscode) {
+      statusLabel = 'Şifre Bekliyor';
+      statusColor = Colors.amber;
+      statusIcon = Icons.dialpad;
+    } else {
+      statusLabel = 'İncelenebilir';
+      statusColor = Colors.amber;
+      statusIcon = Icons.touch_app;
+    }
 
     return Padding(
       padding: const EdgeInsets.all(24.0),
@@ -150,15 +217,26 @@ class _GameScreenState extends State<GameScreen> {
         mainAxisAlignment: MainAxisAlignment.center,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(
-            '${_currentIndex + 1} / ${GameData.objects.length}',
-            textAlign: TextAlign.center,
-            style: const TextStyle(
-              fontSize: 13,
-              color: Colors.amber,
-              fontWeight: FontWeight.w600,
-              letterSpacing: 1.2,
-            ),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                'Nesne: ${_currentIndex + 1} / ${GameData.objects.length}',
+                style: const TextStyle(
+                  fontSize: 13,
+                  color: Colors.white70,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              Text(
+                'İlerleme: ${_solvedObjectIds.length} / ${GameData.objects.length}',
+                style: const TextStyle(
+                  fontSize: 13,
+                  color: Colors.amber,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
           ),
           const SizedBox(height: 10),
           Container(
@@ -166,47 +244,82 @@ class _GameScreenState extends State<GameScreen> {
             decoration: BoxDecoration(
               color: const Color(0xFF222222),
               borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: Colors.amber, width: 1.5),
+              border: Border.all(color: statusColor, width: 1.5),
             ),
             child: ClipRRect(
               borderRadius: BorderRadius.circular(14.5),
-              child: Image.asset(
-                currentObject.imagePath,
-                fit: BoxFit.cover,
-                width: double.infinity,
-                height: double.infinity,
-                errorBuilder: (context, error, stackTrace) {
-                  return Container(
-                    decoration: const BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                        colors: [Color(0xFF262626), Color(0xFF161616)],
-                      ),
-                    ),
-                    padding: const EdgeInsets.all(20),
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(
-                          _iconForObject(currentObject.id),
-                          size: 64,
-                          color: Colors.amber,
-                        ),
-                        const SizedBox(height: 16),
-                        Text(
-                          currentObject.name,
-                          textAlign: TextAlign.center,
-                          style: const TextStyle(
-                            fontSize: 22,
-                            fontWeight: FontWeight.bold,
-                            color: Colors.white,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  Image.asset(
+                    currentObject.imagePath,
+                    fit: BoxFit.cover,
+                    width: double.infinity,
+                    height: double.infinity,
+                    errorBuilder: (context, error, stackTrace) {
+                      return Container(
+                        decoration: const BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                            colors: [Color(0xFF262626), Color(0xFF161616)],
                           ),
                         ),
-                      ],
+                        padding: const EdgeInsets.all(20),
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Icon(
+                              _iconForObject(currentObject.id),
+                              size: 64,
+                              color: Colors.amber,
+                            ),
+                            const SizedBox(height: 16),
+                            Text(
+                              currentObject.name,
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(
+                                fontSize: 22,
+                                fontWeight: FontWeight.bold,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
+                  Positioned(
+                    top: 12,
+                    right: 12,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.black87,
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(color: statusColor, width: 1),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(statusIcon, size: 14, color: statusColor),
+                          const SizedBox(width: 6),
+                          Text(
+                            statusLabel,
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: statusColor,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
-                  );
-                },
+                  ),
+                ],
               ),
             ),
           ),
