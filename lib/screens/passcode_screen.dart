@@ -38,7 +38,7 @@ class _PasscodeScreenState extends State<PasscodeScreen> {
       widget.audioService.speak(
         '${widget.objectName} şifre ekranı açıldı. 1. hane. '
         'Rakam değiştirmek için sağa veya sola kaydır, seçmek için çift tıkla, '
-        'çıkmak için uzun bas. Şu anki rakam 0.',
+        'çıkmak için uzun bas. Şu anki rakam 0',
       );
     }
   }
@@ -106,7 +106,7 @@ class _PasscodeScreenState extends State<PasscodeScreen> {
   void _onBlindSingleTap() {
     widget.audioService.playEffect('tap.mp3');
     widget.audioService.speak(
-      '${_enteredCode.length + 1}. hane. Şu anki rakam $_currentDigit.',
+      '${_enteredCode.length + 1}. hane, şu anki rakam $_currentDigit',
     );
   }
 
@@ -121,7 +121,7 @@ class _PasscodeScreenState extends State<PasscodeScreen> {
       });
       widget.audioService.playEffect('tap.mp3');
       widget.audioService.speak(
-        '$selectedDigit seçildi. ${updatedCode.length + 1}. hane. Şu anki rakam 0.',
+        '$selectedDigit seçildi. ${updatedCode.length + 1}. hane, şu anki rakam 0',
       );
       return;
     }
@@ -137,7 +137,7 @@ class _PasscodeScreenState extends State<PasscodeScreen> {
     });
     widget.audioService.playEffect('error.mp3');
     widget.audioService.speak(
-      'Şifre yanlış, tekrar dene. 1. hane. Şu anki rakam 0.',
+      'Şifre yanlış, tekrar dene. 1. hane, şu anki rakam 0',
     );
   }
 

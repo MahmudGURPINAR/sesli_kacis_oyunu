@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../data/game_data.dart';
 import '../services/audio_service.dart';
+import '../services/gemini_service.dart';
 import 'passcode_screen.dart';
 
 class GameScreen extends StatefulWidget {
@@ -14,8 +15,10 @@ class GameScreen extends StatefulWidget {
 
 class _GameScreenState extends State<GameScreen> {
   final AudioService _audioService = AudioService();
+  final GeminiService _geminiService = GeminiService();
   final Set<String> _solvedObjectIds = {};
   late bool _isBlindMode;
+  bool _isHintLoading = false;
   int _currentIndex = 0;
   String _lastFeedback = GameData.storyIntro;
 
@@ -79,7 +82,7 @@ class _GameScreenState extends State<GameScreen> {
     _updateFeedback(_currentObject.singleTapText);
   }
 
-  void _onDoubleTap() {
+  void _interactWithCurrentObject() {
     final obj = _currentObject;
 
     if (_solvedObjectIds.contains(obj.id)) {
@@ -142,11 +145,31 @@ class _GameScreenState extends State<GameScreen> {
     }
   }
 
-  void _onLongPressHint() {
-    // TODO(Antigravity): GeminiService.getHint(...) sonraki adımda bağlanacak.
-    _updateFeedback(
-      '${_currentObject.name} için yapay zekâ ipucu özelliği yakında eklenecek.',
-    );
+  Future<void> _requestHint() async {
+    if (_isHintLoading) return;
+
+    setState(() {
+      _isHintLoading = true;
+      _lastFeedback = 'İpucu hazırlanıyor...';
+    });
+    _audioService.playEffect('tap.mp3');
+    _audioService.speak('İpucu hazırlanıyor, lütfen bekle.');
+
+    try {
+      final hint = await _geminiService.getHint(
+        currentStepId: _currentObject.id,
+        solvedObjectIds: _solvedObjectIds.toList(),
+      );
+      if (!mounted) return;
+      _updateFeedback(hint);
+    } catch (_) {
+      if (!mounted) return;
+      _updateFeedback('İpucu şu an alınamıyor, lütfen tekrar dene.');
+    } finally {
+      if (mounted) {
+        setState(() => _isHintLoading = false);
+      }
+    }
   }
 
   IconData _iconForObject(String objectId) {
@@ -176,6 +199,24 @@ class _GameScreenState extends State<GameScreen> {
           style: const TextStyle(fontSize: 18),
         ),
         actions: [
+          if (!_isBlindMode)
+            IconButton(
+              tooltip: 'İpucu Al',
+              onPressed: _isHintLoading ? null : _requestHint,
+              icon: _isHintLoading
+                  ? const SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: Colors.amber,
+                      ),
+                    )
+                  : const Icon(
+                      Icons.lightbulb_outline,
+                      color: Colors.amber,
+                    ),
+            ),
           IconButton(
             tooltip: _isBlindMode ? 'Normal Moda Dön' : 'Görme Engelli Modu',
             icon: Icon(
@@ -193,16 +234,14 @@ class _GameScreenState extends State<GameScreen> {
           ),
         ],
       ),
-      body: _isBlindMode
-          ? GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: _onSingleTap,
-              onDoubleTap: _onDoubleTap,
-              onLongPress: _onLongPressHint,
-              onHorizontalDragEnd: _onSwipe,
-              child: _buildBlindView(),
-            )
-          : _buildVisualView(),
+      body: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: _isBlindMode ? _onSingleTap : _interactWithCurrentObject,
+        onDoubleTap: _isBlindMode ? _interactWithCurrentObject : null,
+        onLongPress: _requestHint,
+        onHorizontalDragEnd: _onSwipe,
+        child: _isBlindMode ? _buildBlindView() : _buildVisualView(),
+      ),
     );
   }
 
@@ -239,225 +278,140 @@ class _GameScreenState extends State<GameScreen> {
       statusIcon = Icons.touch_app;
     }
 
-    return SafeArea(
+    return Padding(
+      padding: const EdgeInsets.all(24.0),
       child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Expanded(
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: _onSingleTap,
-              onDoubleTap: _onDoubleTap,
-              onLongPress: _onLongPressHint,
-              onHorizontalDragEnd: _onSwipe,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(24.0, 20.0, 24.0, 12.0),
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(
-                          'Nesne: ${_currentIndex + 1} / ${GameData.objects.length}',
-                          style: const TextStyle(
-                            fontSize: 13,
-                            color: Colors.white70,
-                            fontWeight: FontWeight.w600,
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                'Nesne: ${_currentIndex + 1} / ${GameData.objects.length}',
+                style: const TextStyle(
+                  fontSize: 13,
+                  color: Colors.white70,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              Text(
+                'İlerleme: ${_solvedObjectIds.length} / ${GameData.objects.length}',
+                style: const TextStyle(
+                  fontSize: 13,
+                  color: Colors.amber,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Container(
+            height: 220,
+            decoration: BoxDecoration(
+              color: const Color(0xFF222222),
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: statusColor, width: 1.5),
+            ),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(14.5),
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  Image.asset(
+                    currentObject.imagePath,
+                    fit: BoxFit.cover,
+                    width: double.infinity,
+                    height: double.infinity,
+                    errorBuilder: (context, error, stackTrace) {
+                      return Container(
+                        decoration: const BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                            colors: [Color(0xFF262626), Color(0xFF161616)],
                           ),
                         ),
-                        Text(
-                          'İlerleme: ${_solvedObjectIds.length} / ${GameData.objects.length}',
-                          style: const TextStyle(
-                            fontSize: 13,
-                            color: Colors.amber,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 10),
-                    Container(
-                      height: 220,
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF222222),
-                        borderRadius: BorderRadius.circular(16),
-                        border: Border.all(color: statusColor, width: 1.5),
-                      ),
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(14.5),
-                        child: Stack(
-                          fit: StackFit.expand,
+                        padding: const EdgeInsets.all(20),
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
                           children: [
-                            Image.asset(
-                              currentObject.imagePath,
-                              fit: BoxFit.cover,
-                              width: double.infinity,
-                              height: double.infinity,
-                              errorBuilder: (context, error, stackTrace) {
-                                return Container(
-                                  decoration: const BoxDecoration(
-                                    gradient: LinearGradient(
-                                      begin: Alignment.topLeft,
-                                      end: Alignment.bottomRight,
-                                      colors: [
-                                        Color(0xFF262626),
-                                        Color(0xFF161616),
-                                      ],
-                                    ),
-                                  ),
-                                  padding: const EdgeInsets.all(20),
-                                  child: Column(
-                                    mainAxisAlignment: MainAxisAlignment.center,
-                                    children: [
-                                      Icon(
-                                        _iconForObject(currentObject.id),
-                                        size: 64,
-                                        color: Colors.amber,
-                                      ),
-                                      const SizedBox(height: 16),
-                                      Text(
-                                        currentObject.name,
-                                        textAlign: TextAlign.center,
-                                        style: const TextStyle(
-                                          fontSize: 22,
-                                          fontWeight: FontWeight.bold,
-                                          color: Colors.white,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                );
-                              },
+                            Icon(
+                              _iconForObject(currentObject.id),
+                              size: 64,
+                              color: Colors.amber,
                             ),
-                            Positioned(
-                              top: 12,
-                              right: 12,
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 10,
-                                  vertical: 5,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: Colors.black87,
-                                  borderRadius: BorderRadius.circular(20),
-                                  border: Border.all(
-                                    color: statusColor,
-                                    width: 1,
-                                  ),
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(
-                                      statusIcon,
-                                      size: 14,
-                                      color: statusColor,
-                                    ),
-                                    const SizedBox(width: 6),
-                                    Text(
-                                      statusLabel,
-                                      style: TextStyle(
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.w600,
-                                        color: statusColor,
-                                      ),
-                                    ),
-                                  ],
-                                ),
+                            const SizedBox(height: 16),
+                            Text(
+                              currentObject.name,
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(
+                                fontSize: 22,
+                                fontWeight: FontWeight.bold,
+                                color: Colors.white,
                               ),
                             ),
                           ],
                         ),
+                      );
+                    },
+                  ),
+                  Positioned(
+                    top: 12,
+                    right: 12,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 5,
                       ),
-                    ),
-                    const SizedBox(height: 20),
-                    Flexible(
-                      child: Container(
-                        padding: const EdgeInsets.all(16),
-                        decoration: BoxDecoration(
-                          color: Colors.black45,
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: SingleChildScrollView(
-                          child: Text(
-                            _lastFeedback,
-                            textAlign: TextAlign.center,
-                            style: const TextStyle(fontSize: 16, height: 1.4),
+                      decoration: BoxDecoration(
+                        color: Colors.black87,
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(color: statusColor, width: 1),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(statusIcon, size: 14, color: statusColor),
+                          const SizedBox(width: 6),
+                          Text(
+                            statusLabel,
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: statusColor,
+                            ),
                           ),
-                        ),
+                        ],
                       ),
                     ),
-                    const SizedBox(height: 12),
-                    const Text(
-                      'Kaydır: Nesne Değiştir • Tek Tık: Dinle • Çift Tık: İşlem • Uzun Bas: İpucu',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(fontSize: 12, color: Colors.white54),
-                    ),
-                  ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 24),
+          Flexible(
+            child: Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: Colors.black45,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: SingleChildScrollView(
+                child: Text(
+                  _lastFeedback,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(fontSize: 16, height: 1.4),
                 ),
               ),
             ),
           ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20.0, 4.0, 20.0, 16.0),
-            child: Row(
-              children: [
-                OutlinedButton(
-                  onPressed: () => _navigateObject(-1),
-                  style: OutlinedButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 14,
-                    ),
-                    foregroundColor: Colors.amber,
-                    side: const BorderSide(color: Colors.white24),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                  ),
-                  child: const Icon(Icons.chevron_left, size: 28),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: ElevatedButton(
-                    onPressed: _onDoubleTap,
-                    style: ElevatedButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(vertical: 16),
-                      backgroundColor: Colors.amber,
-                      foregroundColor: Colors.black,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                    ),
-                    child: const Text(
-                      'Etkileşime Gir',
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                OutlinedButton(
-                  onPressed: () => _navigateObject(1),
-                  style: OutlinedButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 14,
-                    ),
-                    foregroundColor: Colors.amber,
-                    side: const BorderSide(color: Colors.white24),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                  ),
-                  child: const Icon(Icons.chevron_right, size: 28),
-                ),
-              ],
-            ),
+          const SizedBox(height: 20),
+          const Text(
+            'Kaydır: Nesne Değiştir • Tıkla: Etkileşime Gir • Uzun Bas: İpucu',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 12, color: Colors.white54),
           ),
         ],
       ),
