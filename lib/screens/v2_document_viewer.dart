@@ -4,11 +4,13 @@ class V2DocumentViewer extends StatelessWidget {
   static const Color _antiqueGold = Color(0xFFD4AF37);
   static const Color _ivoryCream = Color(0xFFF3EAD8);
   static const Color _inkColor = Color(0xFF2B1D12);
+  static const Color _pencilColor = Color(0xFF4F4840);
 
   final String title;
   final String body;
   final String bgImagePath;
   final bool isBook;
+  final String? marginNote;
   final VoidCallback onCloseTap;
 
   const V2DocumentViewer({
@@ -17,6 +19,7 @@ class V2DocumentViewer extends StatelessWidget {
     required this.body,
     required this.bgImagePath,
     required this.isBook,
+    this.marginNote,
     required this.onCloseTap,
   });
 
@@ -26,6 +29,7 @@ class V2DocumentViewer extends StatelessWidget {
     required String body,
     required String bgImagePath,
     required bool isBook,
+    String? marginNote,
     required VoidCallback onCloseTap,
   }) async {
     bool closeNotified = false;
@@ -47,6 +51,7 @@ class V2DocumentViewer extends StatelessWidget {
           body: body,
           bgImagePath: bgImagePath,
           isBook: isBook,
+          marginNote: marginNote,
           onCloseTap: notifyCloseOnce,
         );
       },
@@ -192,6 +197,55 @@ class V2DocumentViewer extends StatelessWidget {
                                       color: _inkColor,
                                     ),
                                   ),
+                                  if (marginNote != null &&
+                                      marginNote!.isNotEmpty) ...[
+                                    const SizedBox(height: 26),
+                                    Align(
+                                      alignment: Alignment.centerRight,
+                                      child: Transform.rotate(
+                                        angle: -0.035,
+                                        child: ConstrainedBox(
+                                          constraints: const BoxConstraints(
+                                            maxWidth: 250,
+                                          ),
+                                          child: Container(
+                                            padding: const EdgeInsets.only(
+                                              top: 8,
+                                              left: 10,
+                                              right: 4,
+                                              bottom: 4,
+                                            ),
+                                            decoration: const BoxDecoration(
+                                              border: Border(
+                                                top: BorderSide(
+                                                  color: Color.fromARGB(
+                                                    70,
+                                                    79,
+                                                    72,
+                                                    64,
+                                                  ),
+                                                  width: 0.9,
+                                                ),
+                                              ),
+                                            ),
+                                            child: Text(
+                                              marginNote!,
+                                              textAlign: TextAlign.right,
+                                              style: const TextStyle(
+                                                fontFamily: 'serif',
+                                                fontSize: 13.5,
+                                                fontStyle: FontStyle.italic,
+                                                fontWeight: FontWeight.w500,
+                                                height: 1.4,
+                                                letterSpacing: 0.3,
+                                                color: _pencilColor,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
                                 ],
                               ),
                             ),

@@ -38,6 +38,8 @@ class _GameScreenState extends State<GameScreen> {
   final AudioService _audioService = AudioService();
   final GeminiService _geminiService = GeminiService();
   final Set<String> _activeFlags = <String>{};
+  final List<String> _inventoryIds = <String>[];
+  String? _selectedItemId;
   late PageController _pageController;
 
   late bool _isBlindMode;
@@ -216,22 +218,32 @@ class _GameScreenState extends State<GameScreen> {
       case 'hs_brass_key':
         setState(() {
           _activeFlags.add('brass_key_taken');
+          if (!_inventoryIds.contains('item_brass_key')) {
+            _inventoryIds.add('item_brass_key');
+          }
         });
         _audioService.playEffect('success.mp3');
-        _showVisualStatus('Küçük Pirinç Anahtar alındı.');
+        _showVisualStatus('Küçük Pirinç Anahtar envantere eklendi.');
         break;
 
       case 'hs_cabinet_lock':
-        if (_activeFlags.contains('brass_key_taken')) {
+        if (_selectedItemId == 'item_brass_key') {
           setState(() {
             _activeFlags.add('cabinet_unlocked');
+            _inventoryIds.remove('item_brass_key');
+            _selectedItemId = null;
           });
           _audioService.playEffect('success.mp3');
           _showVisualStatus('Pirinç kilit açıldı! Dolap kapağı aralandı.');
+        } else if (_selectedItemId != null) {
+          _audioService.playEffect('error.mp3');
+          _showVisualStatus('Seçtiğin eşya bu kilide uymuyor.');
         } else {
           _audioService.playEffect('error.mp3');
           _showVisualStatus(
-            'Camlı dolap kilitli. Zarif ve küçük bir anahtar gerekiyor.',
+            _inventoryIds.isNotEmpty
+                ? 'Camlı dolap kilitli. Açmak için alttaki envanterden bir eşya seçip dene.'
+                : 'Camlı dolap kilitli. Zarif ve küçük bir anahtar gerekiyor.',
           );
         }
         break;
@@ -249,6 +261,7 @@ class _GameScreenState extends State<GameScreen> {
           body: V2TempData.bookBody,
           bgImagePath: V2TempData.paperBookBgPath,
           isBook: true,
+          marginNote: V2TempData.bookMarginNote,
           onCloseTap: () => _audioService.playEffect('tap.mp3'),
         );
         break;
@@ -270,22 +283,32 @@ class _GameScreenState extends State<GameScreen> {
       case 'hs_iron_key':
         setState(() {
           _activeFlags.add('iron_key_taken');
+          if (!_inventoryIds.contains('item_iron_key')) {
+            _inventoryIds.add('item_iron_key');
+          }
         });
         _audioService.playEffect('success.mp3');
-        _showVisualStatus('Büyük Demir Anahtar alındı.');
+        _showVisualStatus('Büyük Demir Anahtar envantere eklendi.');
         break;
 
       case 'hs_door_lock':
-        if (_activeFlags.contains('iron_key_taken')) {
+        if (_selectedItemId == 'item_iron_key') {
           setState(() {
             _activeFlags.add('door_unlocked');
+            _inventoryIds.remove('item_iron_key');
+            _selectedItemId = null;
           });
           _audioService.playEffect('door_open.mp3');
           await _openVictoryScreen();
+        } else if (_selectedItemId != null) {
+          _audioService.playEffect('error.mp3');
+          _showVisualStatus('Seçtiğin eşya bu ağır kilide uymuyor.');
         } else {
           _audioService.playEffect('error.mp3');
           _showVisualStatus(
-            'Ağır meşe kapı kilitli. Büyük bir anahtar gerekiyor.',
+            _inventoryIds.isNotEmpty
+                ? 'Ağır meşe kapı kilitli. Açmak için alttaki envanterden bir eşya seçip dene.'
+                : 'Ağır meşe kapı kilitli. Büyük bir anahtar gerekiyor.',
           );
         }
         break;
@@ -341,6 +364,8 @@ class _GameScreenState extends State<GameScreen> {
   void _resetGame() {
     setState(() {
       _activeFlags.clear();
+      _inventoryIds.clear();
+      _selectedItemId = null;
       _isZoomedIn = false;
       _isHintLoading = false;
       _statusBannerText = null;
@@ -356,7 +381,46 @@ class _GameScreenState extends State<GameScreen> {
     );
   }
 
+  void _onInventorySlotTap(V2ItemModel item) {
+    _audioService.playEffect('tap.mp3');
+    setState(() {
+      _selectedItemId = _selectedItemId == item.id ? null : item.id;
+    });
+  }
+
   // --- Görme Engelli Modu (360° Siyah Ekran) ---
+
+  void _onBlindVerticalDragEnd(DragEndDetails details) {
+    final double? velocity = details.primaryVelocity;
+    if (velocity != null && velocity < -300) {
+      _cycleBlindInventory();
+    }
+  }
+
+  void _cycleBlindInventory() {
+    _audioService.playEffect('tap.mp3');
+    if (_inventoryIds.isEmpty) {
+      _audioService.speak('Cebin şu an boş.');
+      return;
+    }
+
+    final int currentIdx = _selectedItemId == null
+        ? -1
+        : _inventoryIds.indexOf(_selectedItemId!);
+    final int nextIdx = (currentIdx + 1) % _inventoryIds.length;
+    final String nextId = _inventoryIds[nextIdx];
+
+    setState(() {
+      _selectedItemId = nextId;
+    });
+
+    final V2ItemModel? item = V2TempData.getItemById(nextId);
+    final String itemName = item?.name ?? nextId;
+    final String extraPrompt = _inventoryIds.length > 1
+        ? ' Diğer eşya için tekrar yukarı kaydır.'
+        : '';
+    _audioService.speak('Cebinden seçtin: $itemName.$extraPrompt');
+  }
 
   void _onBlindSwipe(DragEndDetails details) {
     final velocity = details.primaryVelocity ?? 0;
@@ -505,9 +569,7 @@ class _GameScreenState extends State<GameScreen> {
                 if (!_isZoomedIn) _buildEdgeTurnArrow(isLeft: true),
                 if (!_isZoomedIn) _buildEdgeTurnArrow(isLeft: false),
                 _buildTopHud(),
-                if (_isZoomedIn) _buildReturnToRoomButton(),
-                if (_statusBannerText != null) _buildStatusBanner(),
-                if (_visualHintBanner != null) _buildHintBanner(),
+                _buildBottomOverlayStack(),
               ],
             ),
           ),
@@ -525,6 +587,7 @@ class _GameScreenState extends State<GameScreen> {
           GestureDetector(
             behavior: HitTestBehavior.opaque,
             onHorizontalDragEnd: _onBlindSwipe,
+            onVerticalDragEnd: _onBlindVerticalDragEnd,
             onTap: _onBlindSingleTap,
             onDoubleTap: _onBlindDoubleTap,
             onLongPress: _requestHint,
@@ -1037,86 +1100,253 @@ class _GameScreenState extends State<GameScreen> {
     );
   }
 
-  Widget _buildReturnToRoomButton() {
+  Widget _buildBottomOverlayStack() {
+    final V2ItemModel? selectedItem = _selectedItemId == null
+        ? null
+        : V2TempData.getItemById(_selectedItemId!);
+
     return Positioned(
       left: 0,
       right: 0,
-      bottom: 24,
-      child: SafeArea(
-        top: false,
-        child: Center(
-          child: Material(
-            color: const Color.fromARGB(215, 14, 12, 20),
-            shape: const StadiumBorder(
-              side: BorderSide(
-                color: Color.fromARGB(175, 212, 175, 55),
-                width: 1.2,
-              ),
+      bottom: 0,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (_statusBannerText != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(18, 0, 18, 10),
+              child: _buildStatusBannerCard(),
             ),
-            elevation: 8,
-            shadowColor: const Color.fromARGB(180, 0, 0, 0),
-            child: InkWell(
-              customBorder: const StadiumBorder(),
-              onTap: _exitZoom,
-              child: const Padding(
-                padding: EdgeInsets.symmetric(horizontal: 20, vertical: 11),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      Icons.keyboard_arrow_down,
-                      size: 22,
+          if (_visualHintBanner != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+              child: _buildHintBannerCard(),
+            ),
+          if (_isZoomedIn)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: Center(child: _buildReturnToRoomButton()),
+            ),
+          if (selectedItem != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Center(
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 5,
+                  ),
+                  decoration: BoxDecoration(
+                    color: const Color.fromARGB(220, 16, 14, 22),
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(
+                      color: const Color.fromARGB(185, 212, 175, 55),
+                      width: 1,
+                    ),
+                  ),
+                  child: Text(
+                    'Seçili: ${selectedItem.name}',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      letterSpacing: 0.4,
                       color: _antiqueGold,
                     ),
-                    SizedBox(width: 6),
-                    Text(
-                      'Odaya Dön',
-                      style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
-                        letterSpacing: 0.8,
-                        color: _ivoryCream,
-                      ),
-                    ),
-                  ],
+                  ),
                 ),
               ),
             ),
+          _buildInventoryBar(),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildInventoryBar() {
+    return Container(
+      decoration: const BoxDecoration(
+        color: Color.fromARGB(215, 10, 10, 15),
+        border: Border(
+          top: BorderSide(color: Color.fromARGB(135, 212, 175, 55), width: 1),
+        ),
+      ),
+      child: SafeArea(
+        top: false,
+        child: SizedBox(
+          height: 74,
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: List.generate(4, (slotIndex) {
+              final V2ItemModel? item = slotIndex < _inventoryIds.length
+                  ? V2TempData.getItemById(_inventoryIds[slotIndex])
+                  : null;
+              return Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 6.0),
+                child: _buildInventorySlot(item),
+              );
+            }),
           ),
         ),
       ),
     );
   }
 
-  Widget _buildStatusBanner() {
-    return Positioned(
-      left: 18,
-      right: 18,
-      bottom: _isZoomedIn ? 84 : 24,
-      child: SafeArea(
-        top: false,
-        child: GestureDetector(
-          onTap: () => setState(() => _statusBannerText = null),
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
-            decoration: BoxDecoration(
-              color: const Color.fromARGB(220, 14, 12, 20),
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(
-                color: const Color.fromARGB(155, 212, 175, 55),
-                width: 1.1,
-              ),
-              boxShadow: const [
-                BoxShadow(
-                  color: Color.fromARGB(185, 0, 0, 0),
-                  blurRadius: 16,
-                  offset: Offset(0, 6),
+  Widget _buildInventorySlot(V2ItemModel? item) {
+    final bool isSelected = item != null && _selectedItemId == item.id;
+
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: item == null ? null : () => _onInventorySlotTap(item),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        width: 52,
+        height: 52,
+        decoration: BoxDecoration(
+          color: isSelected
+              ? const Color.fromARGB(85, 212, 175, 55)
+              : const Color.fromARGB(150, 20, 18, 28),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: isSelected
+                ? _antiqueGold
+                : item != null
+                ? const Color.fromARGB(130, 212, 175, 55)
+                : const Color.fromARGB(60, 243, 234, 216),
+            width: isSelected ? 2.0 : 1.0,
+          ),
+          boxShadow: isSelected
+              ? const [
+                  BoxShadow(
+                    color: Color.fromARGB(115, 212, 175, 55),
+                    blurRadius: 10,
+                    spreadRadius: 0.5,
+                  ),
+                ]
+              : null,
+        ),
+        padding: const EdgeInsets.all(7),
+        child: item == null
+            ? null
+            : Tooltip(
+                message: item.name,
+                child: Image.asset(
+                  item.iconPath,
+                  fit: BoxFit.contain,
+                  errorBuilder: (context, error, stackTrace) {
+                    final bool isBrass = item.id == 'item_brass_key';
+                    return Icon(
+                      isBrass ? Icons.vpn_key_outlined : Icons.key,
+                      size: 26,
+                      color: isBrass ? _antiqueGold : const Color(0xFFC4CCD4),
+                    );
+                  },
                 ),
-              ],
+              ),
+      ),
+    );
+  }
+
+  Widget _buildReturnToRoomButton() {
+    return Material(
+      color: const Color.fromARGB(215, 14, 12, 20),
+      shape: const StadiumBorder(
+        side: BorderSide(color: Color.fromARGB(175, 212, 175, 55), width: 1.2),
+      ),
+      elevation: 8,
+      shadowColor: const Color.fromARGB(180, 0, 0, 0),
+      child: InkWell(
+        customBorder: const StadiumBorder(),
+        onTap: _exitZoom,
+        child: const Padding(
+          padding: EdgeInsets.symmetric(horizontal: 20, vertical: 11),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.keyboard_arrow_down, size: 22, color: _antiqueGold),
+              SizedBox(width: 6),
+              Text(
+                'Odaya Dön',
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                  letterSpacing: 0.8,
+                  color: _ivoryCream,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildStatusBannerCard() {
+    return GestureDetector(
+      onTap: () => setState(() => _statusBannerText = null),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+        decoration: BoxDecoration(
+          color: const Color.fromARGB(220, 14, 12, 20),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color: const Color.fromARGB(155, 212, 175, 55),
+            width: 1.1,
+          ),
+          boxShadow: const [
+            BoxShadow(
+              color: Color.fromARGB(185, 0, 0, 0),
+              blurRadius: 16,
+              offset: Offset(0, 6),
             ),
+          ],
+        ),
+        child: Text(
+          _statusBannerText!,
+          textAlign: TextAlign.center,
+          style: const TextStyle(
+            fontSize: 13.5,
+            height: 1.45,
+            color: _ivoryCream,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildHintBannerCard() {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
+      decoration: BoxDecoration(
+        color: const Color.fromARGB(220, 14, 12, 20),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: const Color.fromARGB(150, 212, 175, 55),
+          width: 1.2,
+        ),
+        boxShadow: const [
+          BoxShadow(
+            color: Color.fromARGB(180, 0, 0, 0),
+            blurRadius: 16,
+            offset: Offset(0, 6),
+          ),
+        ],
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Padding(
+            padding: EdgeInsets.only(top: 2),
+            child: Icon(
+              Icons.lightbulb_outline,
+              size: 18,
+              color: _antiqueGold,
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
             child: Text(
-              _statusBannerText!,
-              textAlign: TextAlign.center,
+              _visualHintBanner!,
               style: const TextStyle(
                 fontSize: 13.5,
                 height: 1.45,
@@ -1124,71 +1354,18 @@ class _GameScreenState extends State<GameScreen> {
               ),
             ),
           ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildHintBanner() {
-    return Positioned(
-      left: 16,
-      right: 16,
-      bottom: _isZoomedIn ? 84 : 24,
-      child: SafeArea(
-        top: false,
-        child: Container(
-          padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
-          decoration: BoxDecoration(
-            color: const Color.fromARGB(220, 14, 12, 20),
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(
-              color: const Color.fromARGB(150, 212, 175, 55),
-              width: 1.2,
+          IconButton(
+            tooltip: 'Kapat',
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+            onPressed: () => setState(() => _visualHintBanner = null),
+            icon: const Icon(
+              Icons.close_rounded,
+              size: 18,
+              color: Color.fromARGB(180, 243, 234, 216),
             ),
-            boxShadow: const [
-              BoxShadow(
-                color: Color.fromARGB(180, 0, 0, 0),
-                blurRadius: 16,
-                offset: Offset(0, 6),
-              ),
-            ],
           ),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Padding(
-                padding: EdgeInsets.only(top: 2),
-                child: Icon(
-                  Icons.lightbulb_outline,
-                  size: 18,
-                  color: _antiqueGold,
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  _visualHintBanner!,
-                  style: const TextStyle(
-                    fontSize: 13.5,
-                    height: 1.45,
-                    color: _ivoryCream,
-                  ),
-                ),
-              ),
-              IconButton(
-                tooltip: 'Kapat',
-                padding: EdgeInsets.zero,
-                constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
-                onPressed: () => setState(() => _visualHintBanner = null),
-                icon: const Icon(
-                  Icons.close_rounded,
-                  size: 18,
-                  color: Color.fromARGB(180, 243, 234, 216),
-                ),
-              ),
-            ],
-          ),
-        ),
+        ],
       ),
     );
   }

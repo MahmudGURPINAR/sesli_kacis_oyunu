@@ -37,33 +37,70 @@ class V2HotspotModel {
   });
 }
 
+class V2ItemModel {
+  final String id;
+  final String name;
+  final String description;
+  final String iconPath;
+
+  const V2ItemModel({
+    required this.id,
+    required this.name,
+    required this.description,
+    required this.iconPath,
+  });
+}
+
 class V2TempData {
   static const String safePasscode = '1894';
 
   static const String paperLetterBgPath = 'assets/images/v2/paper_letter_bg.png';
   static const String paperBookBgPath = 'assets/images/v2/paper_book_bg.png';
 
-  static const String letterTitle = 'Yarım Kalmış Mektup';
+  static const String letterTitle = 'Kapanış Notu';
   static const String letterBody =
-      'Sevgili dostum,\n\n'
-      'Gece çöktüğünde kütüphane sessizleşir, ama aranan şeyler çoğu zaman '
-      'en sıcak ışığın gölgesinde saklanır. Acele etme; masanın üstünde '
-      'gözden kaçan en küçük ayrıntı bile kapalı kapıları aralayabilir.\n\n'
-      '— N.';
+      'Gece kapanışı gecikti, rafları yarın sabah toparlarız. Dolabın küçük '
+      'anahtarını yine masada bıraktım; gece karanlığında kaybolmasın diye '
+      'hep ışığın yanında tutuyorum. Sabah ilk iş yerine kaldırılacak.\n\n'
+      '— Kütüphane Sorumlusu Nuri';
 
   static const String bookTitle = 'Kütüphane Kuruluş Kaydı';
   static const String bookBody =
       'Kayıt No: IV\n\n'
       'Bu kütüphanenin ağır meşe kapıları ilk kez 1894 yılının soğuk bir kış '
-      'gecesinde aralandı. O geceden beri bu duvarlar nice sır sakladı.\n\n'
-      '(Sayfa kenarına kurşun kalemle düşülmüş küçük bir not: '
-      '"En değerli sırlarım, her şeyin başladığı o yılda kilitli.")';
+      'gecesinde aralandı. O geceden beri bu duvarlar nice sır sakladı.';
+
+  static const String bookMarginNote =
+      'En değerli sırlarım, her şeyin başladığı o yılda kilitli.';
 
   static const String bookBodyBlind =
-      'Kayıt No dört. Bu kütüphanenin ağır meşe kapıları ilk kez bir, sekiz, '
-      'dokuz, dört yılının soğuk bir kış gecesinde aralandı. O geceden beri '
-      'bu duvarlar nice sır sakladı. Sayfa kenarına kurşun kalemle düşülmüş '
-      'küçük bir not: En değerli sırlarım, her şeyin başladığı o yılda kilitli.';
+      'Kayıt numarası dört. Bu kütüphanenin ağır meşe kapıları ilk kez bir, '
+      'sekiz, dokuz, dört yılının soğuk bir kış gecesinde aralandı. '
+      'Sayfanın alt kenarına kurşun kalemle şu not düşülmüş: '
+      'En değerli sırlarım, her şeyin başladığı o yılda kilitli.';
+
+  static const List<V2ItemModel> items = [
+    V2ItemModel(
+      id: 'item_brass_key',
+      name: 'Küçük Pirinç Anahtar',
+      description:
+          'Üzerinde zarif bir kitap işlemesi bulunan küçük pirinç anahtar.',
+      iconPath: 'assets/images/v2/icon_brass_key.png',
+    ),
+    V2ItemModel(
+      id: 'item_iron_key',
+      name: 'Büyük Demir Anahtar',
+      description: 'Ağır, eski ve büyük bir demir anahtar.',
+      iconPath: 'assets/images/v2/icon_iron_key.png',
+    ),
+  ];
+
+  static V2ItemModel? getItemById(String id) {
+    for (final item in items) {
+      if (item.id == id) return item;
+    }
+    return null;
+  }
 
   static const String storyIntroVisual =
       'Gece yarısı kütüphanesinde gözlerini açtın. Ağır meşe kapı kilitli. '
