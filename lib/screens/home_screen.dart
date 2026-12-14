@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../data/game_data.dart';
 import 'game_screen.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -33,7 +34,7 @@ class _HomeScreenState extends State<HomeScreen> {
               const Icon(Icons.headphones, size: 72, color: Colors.amber),
               const SizedBox(height: 20),
               const Text(
-                'Gece Yarısı Kütüphanesi',
+                GameData.gameTitle,
                 textAlign: TextAlign.center,
                 style: TextStyle(fontSize: 28, fontWeight: FontWeight.bold),
               ),
