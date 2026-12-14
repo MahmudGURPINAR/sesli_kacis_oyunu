@@ -4,6 +4,7 @@ import '../data/game_data.dart';
 import '../services/audio_service.dart';
 import '../services/gemini_service.dart';
 import 'passcode_screen.dart';
+import 'v2_document_viewer.dart';
 import 'v2_temp_data.dart';
 import 'victory_screen.dart';
 
@@ -135,6 +136,13 @@ class _GameScreenState extends State<GameScreen> {
     });
   }
 
+  void _onCloseupVerticalDragEnd(DragEndDetails details) {
+    final double velocity = details.primaryVelocity ?? 0;
+    if (velocity > 300) {
+      _exitZoom();
+    }
+  }
+
   void _enterBlindModeFromHud() {
     setState(() {
       _isBlindMode = true;
@@ -176,10 +184,17 @@ class _GameScreenState extends State<GameScreen> {
       case 'hs_letter':
         setState(() {
           _activeFlags.add('letter_read');
+          _statusBannerText = null;
+          _visualHintBanner = null;
         });
         _audioService.playEffect('tap.mp3');
-        _showVisualStatus(
-          "Mektubu inceledin (detaylı kağıt okuma ekranı Adım 4'te eklenecek).",
+        await V2DocumentViewer.show(
+          context: context,
+          title: V2TempData.letterTitle,
+          body: V2TempData.letterBody,
+          bgImagePath: V2TempData.paperLetterBgPath,
+          isBook: false,
+          onCloseTap: () => _audioService.playEffect('tap.mp3'),
         );
         break;
 
@@ -224,10 +239,17 @@ class _GameScreenState extends State<GameScreen> {
       case 'hs_book':
         setState(() {
           _activeFlags.add('book_read');
+          _statusBannerText = null;
+          _visualHintBanner = null;
         });
         _audioService.playEffect('tap.mp3');
-        _showVisualStatus(
-          "Eski deri kitabı açtın (1894 sayfa inceleme ekranı Adım 4'te eklenecek).",
+        await V2DocumentViewer.show(
+          context: context,
+          title: V2TempData.bookTitle,
+          body: V2TempData.bookBody,
+          bgImagePath: V2TempData.paperBookBgPath,
+          isBook: true,
+          onCloseTap: () => _audioService.playEffect('tap.mp3'),
         );
         break;
 
@@ -483,6 +505,7 @@ class _GameScreenState extends State<GameScreen> {
                 if (!_isZoomedIn) _buildEdgeTurnArrow(isLeft: true),
                 if (!_isZoomedIn) _buildEdgeTurnArrow(isLeft: false),
                 _buildTopHud(),
+                if (_isZoomedIn) _buildReturnToRoomButton(),
                 if (_statusBannerText != null) _buildStatusBanner(),
                 if (_visualHintBanner != null) _buildHintBanner(),
               ],
@@ -642,56 +665,60 @@ class _GameScreenState extends State<GameScreen> {
 
     return KeyedSubtree(
       key: ValueKey('closeup_${wall.id}'),
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final double w = constraints.maxWidth;
-          final double h = constraints.maxHeight;
+      child: GestureDetector(
+        behavior: HitTestBehavior.translucent,
+        onVerticalDragEnd: _onCloseupVerticalDragEnd,
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final double w = constraints.maxWidth;
+            final double h = constraints.maxHeight;
 
-          return Stack(
-            fit: StackFit.expand,
-            children: [
-              Image.asset(
-                closeupPath,
-                fit: BoxFit.cover,
-                alignment: Alignment.center,
-                errorBuilder: (context, error, stackTrace) {
-                  return _buildFallbackCloseupPreview(wall, stateLabel);
-                },
-              ),
-              const IgnorePointer(
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      stops: [0.0, 0.18, 0.84, 1.0],
-                      colors: [
-                        Color.fromARGB(150, 6, 6, 10),
-                        Color.fromARGB(0, 6, 6, 10),
-                        Color.fromARGB(0, 6, 6, 10),
-                        Color.fromARGB(175, 6, 6, 10),
-                      ],
+            return Stack(
+              fit: StackFit.expand,
+              children: [
+                Image.asset(
+                  closeupPath,
+                  fit: BoxFit.cover,
+                  alignment: Alignment.center,
+                  errorBuilder: (context, error, stackTrace) {
+                    return _buildFallbackCloseupPreview(wall, stateLabel);
+                  },
+                ),
+                const IgnorePointer(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        stops: [0.0, 0.18, 0.84, 1.0],
+                        colors: [
+                          Color.fromARGB(150, 6, 6, 10),
+                          Color.fromARGB(0, 6, 6, 10),
+                          Color.fromARGB(0, 6, 6, 10),
+                          Color.fromARGB(175, 6, 6, 10),
+                        ],
+                      ),
                     ),
                   ),
                 ),
-              ),
-              for (final hs in hotspots)
-                Positioned(
-                  left: w * hs.x,
-                  top: h * hs.y,
-                  width: w * hs.width,
-                  height: h * hs.height,
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: () => _onHotspotTapped(hs),
-                    child: _showHotspotGuides
-                        ? _buildHotspotGuide(hs)
-                        : const SizedBox.expand(),
+                for (final hs in hotspots)
+                  Positioned(
+                    left: w * hs.x,
+                    top: h * hs.y,
+                    width: w * hs.width,
+                    height: h * hs.height,
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => _onHotspotTapped(hs),
+                      child: _showHotspotGuides
+                          ? _buildHotspotGuide(hs)
+                          : const SizedBox.expand(),
+                    ),
                   ),
-                ),
-            ],
-          );
-        },
+              ],
+            );
+          },
+        ),
       ),
     );
   }
@@ -875,19 +902,18 @@ class _GameScreenState extends State<GameScreen> {
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
-                IconButton(
-                  tooltip: _isZoomedIn ? 'Odaya Dön' : 'Ana Menüye Dön',
-                  onPressed: _isZoomedIn
-                      ? _exitZoom
-                      : () => Navigator.pop(context),
-                  icon: Icon(
-                    _isZoomedIn
-                        ? Icons.arrow_back
-                        : Icons.arrow_back_ios_new_rounded,
-                    size: _isZoomedIn ? 22 : 20,
-                    color: _ivoryCream,
+                if (_isZoomedIn)
+                  const SizedBox(width: 48)
+                else
+                  IconButton(
+                    tooltip: 'Ana Menüye Dön',
+                    onPressed: () => Navigator.pop(context),
+                    icon: const Icon(
+                      Icons.arrow_back_ios_new_rounded,
+                      size: 20,
+                      color: _ivoryCream,
+                    ),
                   ),
-                ),
                 Expanded(
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
@@ -1011,11 +1037,62 @@ class _GameScreenState extends State<GameScreen> {
     );
   }
 
+  Widget _buildReturnToRoomButton() {
+    return Positioned(
+      left: 0,
+      right: 0,
+      bottom: 24,
+      child: SafeArea(
+        top: false,
+        child: Center(
+          child: Material(
+            color: const Color.fromARGB(215, 14, 12, 20),
+            shape: const StadiumBorder(
+              side: BorderSide(
+                color: Color.fromARGB(175, 212, 175, 55),
+                width: 1.2,
+              ),
+            ),
+            elevation: 8,
+            shadowColor: const Color.fromARGB(180, 0, 0, 0),
+            child: InkWell(
+              customBorder: const StadiumBorder(),
+              onTap: _exitZoom,
+              child: const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 20, vertical: 11),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.keyboard_arrow_down,
+                      size: 22,
+                      color: _antiqueGold,
+                    ),
+                    SizedBox(width: 6),
+                    Text(
+                      'Odaya Dön',
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                        letterSpacing: 0.8,
+                        color: _ivoryCream,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildStatusBanner() {
     return Positioned(
       left: 18,
       right: 18,
-      bottom: 24,
+      bottom: _isZoomedIn ? 84 : 24,
       child: SafeArea(
         top: false,
         child: GestureDetector(
@@ -1056,7 +1133,7 @@ class _GameScreenState extends State<GameScreen> {
     return Positioned(
       left: 16,
       right: 16,
-      bottom: 24,
+      bottom: _isZoomedIn ? 84 : 24,
       child: SafeArea(
         top: false,
         child: Container(

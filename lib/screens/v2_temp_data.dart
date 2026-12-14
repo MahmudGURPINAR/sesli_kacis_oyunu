@@ -40,6 +40,31 @@ class V2HotspotModel {
 class V2TempData {
   static const String safePasscode = '1894';
 
+  static const String paperLetterBgPath = 'assets/images/v2/paper_letter_bg.png';
+  static const String paperBookBgPath = 'assets/images/v2/paper_book_bg.png';
+
+  static const String letterTitle = 'Yarım Kalmış Mektup';
+  static const String letterBody =
+      'Sevgili dostum,\n\n'
+      'Gece çöktüğünde kütüphane sessizleşir, ama aranan şeyler çoğu zaman '
+      'en sıcak ışığın gölgesinde saklanır. Acele etme; masanın üstünde '
+      'gözden kaçan en küçük ayrıntı bile kapalı kapıları aralayabilir.\n\n'
+      '— N.';
+
+  static const String bookTitle = 'Kütüphane Kuruluş Kaydı';
+  static const String bookBody =
+      'Kayıt No: IV\n\n'
+      'Bu kütüphanenin ağır meşe kapıları ilk kez 1894 yılının soğuk bir kış '
+      'gecesinde aralandı. O geceden beri bu duvarlar nice sır sakladı.\n\n'
+      '(Sayfa kenarına kurşun kalemle düşülmüş küçük bir not: '
+      '"En değerli sırlarım, her şeyin başladığı o yılda kilitli.")';
+
+  static const String bookBodyBlind =
+      'Kayıt No dört. Bu kütüphanenin ağır meşe kapıları ilk kez bir, sekiz, '
+      'dokuz, dört yılının soğuk bir kış gecesinde aralandı. O geceden beri '
+      'bu duvarlar nice sır sakladı. Sayfa kenarına kurşun kalemle düşülmüş '
+      'küçük bir not: En değerli sırlarım, her şeyin başladığı o yılda kilitli.';
+
   static const String storyIntroVisual =
       'Gece yarısı kütüphanesinde gözlerini açtın. Ağır meşe kapı kilitli. '
       'Çıkış yolunu bulmak için odanın dört duvarını dikkatlice incele.';
