@@ -64,154 +64,142 @@ class _VictoryScreenState extends State<VictoryScreen> {
       );
     }
 
+    final imagePath = widget.victoryImagePath;
+
     return Scaffold(
       backgroundColor: const Color(0xFF1A1A1A),
-      body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(24.0),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _buildVictoryArtwork(),
-              const SizedBox(height: 24),
-              const Text(
-                'Tebrikler! Kaçmayı Başardın',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontSize: 26,
-                  fontWeight: FontWeight.bold,
-                  color: Colors.amber,
-                ),
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
+          if (imagePath != null && imagePath.isNotEmpty)
+            Image.asset(
+              imagePath,
+              fit: BoxFit.cover,
+              alignment: Alignment.center,
+              errorBuilder: (context, error, stackTrace) {
+                return _buildFallbackBackground();
+              },
+            )
+          else
+            _buildFallbackBackground(),
+          const DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                stops: [0.0, 0.4, 0.72, 1.0],
+                colors: [
+                  Color.fromARGB(90, 8, 8, 14),
+                  Color.fromARGB(170, 8, 8, 14),
+                  Color.fromARGB(225, 8, 8, 14),
+                  Color.fromARGB(245, 8, 8, 14),
+                ],
               ),
-              const SizedBox(height: 16),
-              Expanded(
-                child: Container(
-                  padding: const EdgeInsets.all(18),
-                  decoration: BoxDecoration(
-                    color: Colors.black45,
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: Colors.white12),
+            ),
+          ),
+          SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.all(24.0),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Spacer(flex: 2),
+                  const Icon(
+                    Icons.emoji_events_outlined,
+                    size: 56,
+                    color: Colors.amber,
                   ),
-                  child: SingleChildScrollView(
-                    child: Text(
-                      widget.victoryText,
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(
-                        fontSize: 16,
-                        height: 1.5,
-                        color: Colors.white,
+                  const SizedBox(height: 12),
+                  const Text(
+                    'Tebrikler! Kaçmayı Başardın',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 26,
+                      fontWeight: FontWeight.bold,
+                      color: Colors.amber,
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  Flexible(
+                    flex: 4,
+                    child: Container(
+                      padding: const EdgeInsets.all(18),
+                      decoration: BoxDecoration(
+                        color: const Color.fromARGB(185, 14, 14, 22),
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: Colors.white12),
+                      ),
+                      child: SingleChildScrollView(
+                        child: Text(
+                          widget.victoryText,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            fontSize: 16,
+                            height: 1.5,
+                            color: Colors.white,
+                          ),
+                        ),
                       ),
                     ),
                   ),
-                ),
-              ),
-              const SizedBox(height: 24),
-              ElevatedButton.icon(
-                onPressed: _onRestart,
-                style: ElevatedButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(vertical: 16),
-                  backgroundColor: Colors.amber,
-                  foregroundColor: Colors.black,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
+                  const SizedBox(height: 24),
+                  ElevatedButton.icon(
+                    onPressed: _onRestart,
+                    style: ElevatedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(vertical: 16),
+                      backgroundColor: Colors.amber,
+                      foregroundColor: Colors.black,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                    icon: const Icon(Icons.replay),
+                    label: const Text(
+                      'Tekrar Oyna',
+                      style: TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
                   ),
-                ),
-                icon: const Icon(Icons.replay),
-                label: const Text(
-                  'Tekrar Oyna',
-                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
-                ),
-              ),
-              const SizedBox(height: 12),
-              OutlinedButton.icon(
-                onPressed: _onReturnHome,
-                style: OutlinedButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(vertical: 15),
-                  foregroundColor: Colors.white70,
-                  side: const BorderSide(color: Colors.white30),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
+                  const SizedBox(height: 12),
+                  OutlinedButton.icon(
+                    onPressed: _onReturnHome,
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(vertical: 15),
+                      backgroundColor: const Color.fromARGB(140, 18, 18, 26),
+                      foregroundColor: Colors.white,
+                      side: const BorderSide(color: Colors.white30),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                    icon: const Icon(Icons.home_outlined),
+                    label: const Text(
+                      'Ana Menüye Dön',
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
                   ),
-                ),
-                icon: const Icon(Icons.home_outlined),
-                label: const Text(
-                  'Ana Menüye Dön',
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
-                ),
+                ],
               ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildVictoryArtwork() {
-    final imagePath = widget.victoryImagePath;
-
-    return Container(
-      height: 200,
-      decoration: BoxDecoration(
-        color: const Color(0xFF222222),
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: Colors.amber, width: 1.5),
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(16.5),
-        child: imagePath != null && imagePath.isNotEmpty
-            ? Image.asset(
-                imagePath,
-                fit: BoxFit.cover,
-                width: double.infinity,
-                height: double.infinity,
-                errorBuilder: (context, error, stackTrace) {
-                  return _buildFallbackCard();
-                },
-              )
-            : _buildFallbackCard(),
-      ),
-    );
-  }
-
-  Widget _buildFallbackCard() {
-    return Container(
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [Color(0xFF2D2514), Color(0xFF161616)],
-        ),
-      ),
-      padding: const EdgeInsets.all(20),
-      child: const Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(
-            Icons.emoji_events_outlined,
-            size: 72,
-            color: Colors.amber,
-          ),
-          SizedBox(height: 12),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(
-                Icons.door_front_door_outlined,
-                size: 20,
-                color: Colors.greenAccent,
-              ),
-              SizedBox(width: 8),
-              Text(
-                'Özgürlüğe Ulaştın!',
-                style: TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.bold,
-                  color: Colors.white,
-                ),
-              ),
-            ],
+            ),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildFallbackBackground() {
+    return const DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0xFF2D2514), Color(0xFF141418)],
+        ),
       ),
     );
   }
