@@ -1,8 +1,11 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import '../data/game_data.dart';
 import '../services/audio_service.dart';
 import '../services/gemini_service.dart';
+import 'passcode_screen.dart';
 import 'v2_temp_data.dart';
+import 'victory_screen.dart';
 
 class _RoomScrollBehavior extends MaterialScrollBehavior {
   const _RoomScrollBehavior();
@@ -27,18 +30,22 @@ class GameScreen extends StatefulWidget {
 
 class _GameScreenState extends State<GameScreen> {
   static const int _initialPage = 4000;
+  static const bool _showHotspotGuides = true;
   static const Color _antiqueGold = Color(0xFFD4AF37);
   static const Color _ivoryCream = Color(0xFFF3EAD8);
 
   final AudioService _audioService = AudioService();
   final GeminiService _geminiService = GeminiService();
-  late final PageController _pageController;
+  final Set<String> _activeFlags = <String>{};
+  late PageController _pageController;
 
   late bool _isBlindMode;
+  bool _isZoomedIn = false;
   int _currentPage = _initialPage;
   int _currentWallIndex = 0;
   bool _isHintLoading = false;
   String? _visualHintBanner;
+  String? _statusBannerText;
 
   V2WallModel get _currentWall => V2TempData.walls[_currentWallIndex];
 
@@ -81,17 +88,27 @@ class _GameScreenState extends State<GameScreen> {
     }
   }
 
+  List<String> _legacySolvedIdsFromFlags() {
+    return [
+      if (_activeFlags.contains('brass_key_taken')) 'obj_1',
+      if (_activeFlags.contains('cabinet_unlocked')) 'obj_2',
+      if (_activeFlags.contains('iron_key_taken')) 'obj_3',
+      if (_activeFlags.contains('door_unlocked')) 'obj_4',
+    ];
+  }
+
   void _onVisualPageChanged(int page) {
     final newIndex = page % V2TempData.walls.length;
     setState(() {
       _currentPage = page;
       _currentWallIndex = newIndex;
+      _statusBannerText = null;
     });
     _audioService.playEffect('tap.mp3');
   }
 
   void _turnVisualWall(int delta) {
-    if (!_pageController.hasClients) return;
+    if (_isZoomedIn || !_pageController.hasClients) return;
     _pageController.animateToPage(
       _currentPage + delta,
       duration: const Duration(milliseconds: 420),
@@ -99,15 +116,221 @@ class _GameScreenState extends State<GameScreen> {
     );
   }
 
+  void _enterZoom() {
+    if (_isZoomedIn) return;
+    _audioService.playEffect('tap.mp3');
+    setState(() {
+      _isZoomedIn = true;
+      _visualHintBanner = null;
+      _statusBannerText = null;
+    });
+  }
+
+  void _exitZoom() {
+    if (!_isZoomedIn) return;
+    _audioService.playEffect('tap.mp3');
+    setState(() {
+      _isZoomedIn = false;
+      _statusBannerText = null;
+    });
+  }
+
   void _enterBlindModeFromHud() {
     setState(() {
       _isBlindMode = true;
+      _isZoomedIn = false;
       _visualHintBanner = null;
+      _statusBannerText = null;
     });
     _audioService.playEffect('tap.mp3');
     _audioService.speak(
       'Görme engelli modu açıldı. Şu an ${_currentWall.name} önündesin. '
       '${_currentWall.blindDescription}',
+    );
+  }
+
+  void _exitBlindMode() {
+    _audioService.playEffect('tap.mp3');
+    _audioService.stopSpeaking();
+    _pageController.dispose();
+    _pageController = PageController(initialPage: _currentPage);
+    setState(() {
+      _isBlindMode = false;
+      _isZoomedIn = false;
+      _statusBannerText = null;
+      _visualHintBanner = null;
+    });
+  }
+
+  void _showVisualStatus(String message) {
+    setState(() {
+      _visualHintBanner = null;
+      _statusBannerText = message;
+    });
+  }
+
+  // --- Hotspot Etkileşimleri (Standart Görsel Mod) ---
+
+  Future<void> _onHotspotTapped(V2HotspotModel hs) async {
+    switch (hs.id) {
+      case 'hs_letter':
+        setState(() {
+          _activeFlags.add('letter_read');
+        });
+        _audioService.playEffect('tap.mp3');
+        _showVisualStatus(
+          "Mektubu inceledin (detaylı kağıt okuma ekranı Adım 4'te eklenecek).",
+        );
+        break;
+
+      case 'hs_lamp':
+        if (!_activeFlags.contains('lamp_lifted')) {
+          setState(() {
+            _activeFlags.add('lamp_lifted');
+          });
+          _audioService.playEffect('success.mp3');
+          _showVisualStatus(
+            'Gaz lambasını kaldırdın. Altında küçük bir şey parlıyor!',
+          );
+        } else {
+          _audioService.playEffect('tap.mp3');
+          _showVisualStatus('Sönmüş eski bir gaz lambası.');
+        }
+        break;
+
+      case 'hs_brass_key':
+        setState(() {
+          _activeFlags.add('brass_key_taken');
+        });
+        _audioService.playEffect('success.mp3');
+        _showVisualStatus('Küçük Pirinç Anahtar alındı.');
+        break;
+
+      case 'hs_cabinet_lock':
+        if (_activeFlags.contains('brass_key_taken')) {
+          setState(() {
+            _activeFlags.add('cabinet_unlocked');
+          });
+          _audioService.playEffect('success.mp3');
+          _showVisualStatus('Pirinç kilit açıldı! Dolap kapağı aralandı.');
+        } else {
+          _audioService.playEffect('error.mp3');
+          _showVisualStatus(
+            'Camlı dolap kilitli. Zarif ve küçük bir anahtar gerekiyor.',
+          );
+        }
+        break;
+
+      case 'hs_book':
+        setState(() {
+          _activeFlags.add('book_read');
+        });
+        _audioService.playEffect('tap.mp3');
+        _showVisualStatus(
+          "Eski deri kitabı açtın (1894 sayfa inceleme ekranı Adım 4'te eklenecek).",
+        );
+        break;
+
+      case 'hs_painting':
+        setState(() {
+          _activeFlags.add('painting_opened');
+        });
+        _audioService.playEffect('success.mp3');
+        _showVisualStatus(
+          'Tablo menteşesinden yana açıldı! Arkasında gizli bir çelik kasa var.',
+        );
+        break;
+
+      case 'hs_safe_dial':
+        await _openSafePasscode();
+        break;
+
+      case 'hs_iron_key':
+        setState(() {
+          _activeFlags.add('iron_key_taken');
+        });
+        _audioService.playEffect('success.mp3');
+        _showVisualStatus('Büyük Demir Anahtar alındı.');
+        break;
+
+      case 'hs_door_lock':
+        if (_activeFlags.contains('iron_key_taken')) {
+          setState(() {
+            _activeFlags.add('door_unlocked');
+          });
+          _audioService.playEffect('door_open.mp3');
+          await _openVictoryScreen();
+        } else {
+          _audioService.playEffect('error.mp3');
+          _showVisualStatus(
+            'Ağır meşe kapı kilitli. Büyük bir anahtar gerekiyor.',
+          );
+        }
+        break;
+    }
+  }
+
+  Future<void> _openSafePasscode() async {
+    final bool? unlocked = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute<bool>(
+        builder: (_) => PasscodeScreen(
+          audioService: _audioService,
+          isBlindMode: _isBlindMode,
+          expectedPasscode: V2TempData.safePasscode,
+          objectName: 'Çelik Kasa',
+        ),
+      ),
+    );
+
+    if (!mounted) return;
+
+    if (unlocked == true) {
+      setState(() {
+        _activeFlags.add('safe_unlocked');
+      });
+      _audioService.playEffect('success.mp3');
+      _showVisualStatus('Kasa açıldı! İçinde iri bir demir anahtar duruyor.');
+    }
+  }
+
+  Future<void> _openVictoryScreen() async {
+    final String? action = await Navigator.push<String>(
+      context,
+      MaterialPageRoute<String>(
+        builder: (_) => VictoryScreen(
+          audioService: _audioService,
+          isBlindMode: _isBlindMode,
+          victoryText: GameData.victoryMessage,
+          victoryImagePath: 'assets/images/victory_bg.png',
+        ),
+      ),
+    );
+
+    if (!mounted) return;
+
+    if (action == 'restart') {
+      _resetGame();
+    } else {
+      Navigator.pop(context);
+    }
+  }
+
+  void _resetGame() {
+    setState(() {
+      _activeFlags.clear();
+      _isZoomedIn = false;
+      _isHintLoading = false;
+      _statusBannerText = null;
+      _visualHintBanner = null;
+      _currentPage = _initialPage;
+      _currentWallIndex = 0;
+    });
+    if (!_isBlindMode && _pageController.hasClients) {
+      _pageController.jumpToPage(_initialPage);
+    }
+    _audioService.speak(
+      _isBlindMode ? V2TempData.storyIntroBlind : V2TempData.storyIntroVisual,
     );
   }
 
@@ -124,10 +347,8 @@ class _GameScreenState extends State<GameScreen> {
       _currentPage += delta;
       _currentWallIndex = (_currentWallIndex + delta + wallCount) % wallCount;
     });
+    _audioService.stopSpeaking();
     _audioService.playEffect('tap.mp3');
-    _audioService.speak(
-      '${_currentWall.name}. ${_currentWall.blindDescription}',
-    );
   }
 
   void _onBlindSingleTap() {
@@ -152,6 +373,7 @@ class _GameScreenState extends State<GameScreen> {
     setState(() {
       _isHintLoading = true;
       if (!_isBlindMode) {
+        _statusBannerText = null;
         _visualHintBanner = 'İpucu hazırlanıyor...';
       }
     });
@@ -163,7 +385,7 @@ class _GameScreenState extends State<GameScreen> {
     try {
       final hint = await _geminiService.getHint(
         currentStepId: _legacyStepIdForWall(_currentWall.id),
-        solvedObjectIds: const [],
+        solvedObjectIds: _legacySolvedIdsFromFlags(),
       );
       if (!mounted) return;
       if (_isBlindMode) {
@@ -208,17 +430,7 @@ class _GameScreenState extends State<GameScreen> {
   @override
   Widget build(BuildContext context) {
     if (_isBlindMode) {
-      return Scaffold(
-        backgroundColor: Colors.black,
-        body: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onHorizontalDragEnd: _onBlindSwipe,
-          onTap: _onBlindSingleTap,
-          onDoubleTap: _onBlindDoubleTap,
-          onLongPress: _requestHint,
-          child: const SizedBox.expand(),
-        ),
-      );
+      return _buildBlindView();
     }
 
     return Scaffold(
@@ -230,26 +442,89 @@ class _GameScreenState extends State<GameScreen> {
             child: Stack(
               fit: StackFit.expand,
               children: [
-                ScrollConfiguration(
-                  behavior: const _RoomScrollBehavior(),
-                  child: PageView.builder(
-                    controller: _pageController,
-                    onPageChanged: _onVisualPageChanged,
-                    itemBuilder: (context, pageIndex) {
-                      final wallIndex = pageIndex % V2TempData.walls.length;
-                      final wall = V2TempData.walls[wallIndex];
-                      return _buildAnimatedWallPage(pageIndex, wall);
-                    },
+                IgnorePointer(
+                  ignoring: _isZoomedIn,
+                  child: ScrollConfiguration(
+                    behavior: const _RoomScrollBehavior(),
+                    child: PageView.builder(
+                      controller: _pageController,
+                      physics: _isZoomedIn
+                          ? const NeverScrollableScrollPhysics()
+                          : null,
+                      onPageChanged: _onVisualPageChanged,
+                      itemBuilder: (context, pageIndex) {
+                        final wallIndex = pageIndex % V2TempData.walls.length;
+                        final wall = V2TempData.walls[wallIndex];
+                        return _buildAnimatedWallPage(pageIndex, wall);
+                      },
+                    ),
                   ),
                 ),
-                _buildEdgeTurnArrow(isLeft: true),
-                _buildEdgeTurnArrow(isLeft: false),
+                AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 280),
+                  switchInCurve: Curves.easeOutCubic,
+                  switchOutCurve: Curves.easeInCubic,
+                  transitionBuilder: (child, animation) {
+                    return FadeTransition(
+                      opacity: animation,
+                      child: ScaleTransition(
+                        scale: Tween<double>(
+                          begin: 0.92,
+                          end: 1.0,
+                        ).animate(animation),
+                        child: child,
+                      ),
+                    );
+                  },
+                  child: _isZoomedIn
+                      ? _buildCloseupScene(_currentWall)
+                      : const SizedBox.shrink(key: ValueKey('room_mode')),
+                ),
+                if (!_isZoomedIn) _buildEdgeTurnArrow(isLeft: true),
+                if (!_isZoomedIn) _buildEdgeTurnArrow(isLeft: false),
                 _buildTopHud(),
+                if (_statusBannerText != null) _buildStatusBanner(),
                 if (_visualHintBanner != null) _buildHintBanner(),
               ],
             ),
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _buildBlindView() {
+    return Scaffold(
+      backgroundColor: Colors.black,
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
+          GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onHorizontalDragEnd: _onBlindSwipe,
+            onTap: _onBlindSingleTap,
+            onDoubleTap: _onBlindDoubleTap,
+            onLongPress: _requestHint,
+            child: const SizedBox.expand(),
+          ),
+          SafeArea(
+            child: Align(
+              alignment: Alignment.topRight,
+              child: Padding(
+                padding: const EdgeInsets.all(8.0),
+                child: IconButton(
+                  tooltip: 'Görsel Moda Dön',
+                  onPressed: _exitBlindMode,
+                  icon: const Icon(
+                    Icons.visibility_outlined,
+                    size: 22,
+                    color: Color.fromARGB(140, 210, 210, 210),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -293,7 +568,11 @@ class _GameScreenState extends State<GameScreen> {
           ),
         );
       },
-      child: _buildWallScene(wall),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: _enterZoom,
+        child: _buildWallScene(wall),
+      ),
     );
   }
 
@@ -344,6 +623,151 @@ class _GameScreenState extends State<GameScreen> {
           ),
         ),
       ],
+    );
+  }
+
+  Widget _buildCloseupScene(V2WallModel wall) {
+    final String closeupPath = V2TempData.getCloseupImagePath(
+      wall.id,
+      _activeFlags,
+    );
+    final String stateLabel = V2TempData.getCloseupStateLabel(
+      wall.id,
+      _activeFlags,
+    );
+    final List<V2HotspotModel> hotspots = V2TempData.getActiveHotspots(
+      wall.id,
+      _activeFlags,
+    );
+
+    return KeyedSubtree(
+      key: ValueKey('closeup_${wall.id}'),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final double w = constraints.maxWidth;
+          final double h = constraints.maxHeight;
+
+          return Stack(
+            fit: StackFit.expand,
+            children: [
+              Image.asset(
+                closeupPath,
+                fit: BoxFit.cover,
+                alignment: Alignment.center,
+                errorBuilder: (context, error, stackTrace) {
+                  return _buildFallbackCloseupPreview(wall, stateLabel);
+                },
+              ),
+              const IgnorePointer(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      stops: [0.0, 0.18, 0.84, 1.0],
+                      colors: [
+                        Color.fromARGB(150, 6, 6, 10),
+                        Color.fromARGB(0, 6, 6, 10),
+                        Color.fromARGB(0, 6, 6, 10),
+                        Color.fromARGB(175, 6, 6, 10),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              for (final hs in hotspots)
+                Positioned(
+                  left: w * hs.x,
+                  top: h * hs.y,
+                  width: w * hs.width,
+                  height: h * hs.height,
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () => _onHotspotTapped(hs),
+                    child: _showHotspotGuides
+                        ? _buildHotspotGuide(hs)
+                        : const SizedBox.expand(),
+                  ),
+                ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildFallbackCloseupPreview(V2WallModel wall, String stateLabel) {
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        _buildFallbackWallPreview(wall),
+        Positioned(
+          top: 86,
+          left: 16,
+          right: 16,
+          child: SafeArea(
+            bottom: false,
+            child: Center(
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 6,
+                ),
+                decoration: BoxDecoration(
+                  color: const Color.fromARGB(210, 14, 12, 20),
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(
+                    color: const Color.fromARGB(175, 212, 175, 55),
+                    width: 1,
+                  ),
+                ),
+                child: Text(
+                  stateLabel,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    letterSpacing: 0.6,
+                    color: _antiqueGold,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildHotspotGuide(V2HotspotModel hs) {
+    return Container(
+      decoration: BoxDecoration(
+        color: const Color.fromARGB(48, 212, 175, 55),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: const Color.fromARGB(185, 212, 175, 55),
+          width: 1.4,
+        ),
+      ),
+      alignment: Alignment.center,
+      padding: const EdgeInsets.all(6),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        decoration: BoxDecoration(
+          color: const Color.fromARGB(200, 10, 10, 16),
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: Text(
+          hs.name,
+          textAlign: TextAlign.center,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(
+            fontSize: 11.5,
+            fontWeight: FontWeight.w600,
+            color: _ivoryCream,
+          ),
+        ),
+      ),
     );
   }
 
@@ -452,11 +876,15 @@ class _GameScreenState extends State<GameScreen> {
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
                 IconButton(
-                  tooltip: 'Ana Menüye Dön',
-                  onPressed: () => Navigator.pop(context),
-                  icon: const Icon(
-                    Icons.arrow_back_ios_new_rounded,
-                    size: 20,
+                  tooltip: _isZoomedIn ? 'Odaya Dön' : 'Ana Menüye Dön',
+                  onPressed: _isZoomedIn
+                      ? _exitZoom
+                      : () => Navigator.pop(context),
+                  icon: Icon(
+                    _isZoomedIn
+                        ? Icons.arrow_back
+                        : Icons.arrow_back_ios_new_rounded,
+                    size: _isZoomedIn ? 22 : 20,
                     color: _ivoryCream,
                   ),
                 ),
@@ -484,26 +912,38 @@ class _GameScreenState extends State<GameScreen> {
                         ),
                       ),
                       const SizedBox(height: 6),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: List.generate(V2TempData.walls.length, (
-                          index,
-                        ) {
-                          final bool isActive = index == _currentWallIndex;
-                          return AnimatedContainer(
-                            duration: const Duration(milliseconds: 220),
-                            margin: const EdgeInsets.symmetric(horizontal: 3.5),
-                            width: isActive ? 18 : 6,
-                            height: 6,
-                            decoration: BoxDecoration(
-                              color: isActive
-                                  ? _antiqueGold
-                                  : const Color.fromARGB(115, 243, 234, 216),
-                              borderRadius: BorderRadius.circular(4),
-                            ),
-                          );
-                        }),
-                      ),
+                      if (!_isZoomedIn)
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: List.generate(V2TempData.walls.length, (
+                            index,
+                          ) {
+                            final bool isActive = index == _currentWallIndex;
+                            return AnimatedContainer(
+                              duration: const Duration(milliseconds: 220),
+                              margin: const EdgeInsets.symmetric(
+                                horizontal: 3.5,
+                              ),
+                              width: isActive ? 18 : 6,
+                              height: 6,
+                              decoration: BoxDecoration(
+                                color: isActive
+                                    ? _antiqueGold
+                                    : const Color.fromARGB(115, 243, 234, 216),
+                                borderRadius: BorderRadius.circular(4),
+                              ),
+                            );
+                          }),
+                        )
+                      else
+                        const Text(
+                          'Yakın İnceleme',
+                          style: TextStyle(
+                            fontSize: 11,
+                            letterSpacing: 1.4,
+                            color: Color.fromARGB(200, 212, 175, 55),
+                          ),
+                        ),
                     ],
                   ),
                 ),
@@ -558,9 +998,52 @@ class _GameScreenState extends State<GameScreen> {
             child: Padding(
               padding: const EdgeInsets.all(8.0),
               child: Icon(
-                isLeft ? Icons.chevron_left_rounded : Icons.chevron_right_rounded,
+                isLeft
+                    ? Icons.chevron_left_rounded
+                    : Icons.chevron_right_rounded,
                 size: 26,
                 color: const Color.fromARGB(215, 243, 234, 216),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildStatusBanner() {
+    return Positioned(
+      left: 18,
+      right: 18,
+      bottom: 24,
+      child: SafeArea(
+        top: false,
+        child: GestureDetector(
+          onTap: () => setState(() => _statusBannerText = null),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+            decoration: BoxDecoration(
+              color: const Color.fromARGB(220, 14, 12, 20),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(
+                color: const Color.fromARGB(155, 212, 175, 55),
+                width: 1.1,
+              ),
+              boxShadow: const [
+                BoxShadow(
+                  color: Color.fromARGB(185, 0, 0, 0),
+                  blurRadius: 16,
+                  offset: Offset(0, 6),
+                ),
+              ],
+            ),
+            child: Text(
+              _statusBannerText!,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                fontSize: 13.5,
+                height: 1.45,
+                color: _ivoryCream,
               ),
             ),
           ),
