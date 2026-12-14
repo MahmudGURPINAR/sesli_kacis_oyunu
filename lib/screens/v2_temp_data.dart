@@ -108,9 +108,10 @@ class V2TempData {
 
   static const String storyIntroBlind =
       'Gece yarısı kütüphanesinde gözlerini açtın. Ağır meşe kapı kilitli. '
-      'Duvarlar arasında dönmek için sağa veya sola kaydır. '
-      'Dinlemek için tek tıkla, ipucu için uzun bas. '
-      'Şu an Masa Duvarı önündesin.';
+      'Duvarlar veya nesneler arasında gezmek için sağa sola kaydır, '
+      'dinlemek için tek tıkla, yaklaşmak veya etkileşime girmek için çift tıkla. '
+      'Geri çıkmak için aşağı kaydır, cebindeki eşyaları seçmek için yukarı kaydır, '
+      'ipucu için uzun bas. Şu an Masa Duvarı önündesin.';
 
   static const List<V2WallModel> walls = [
     V2WallModel(
@@ -129,7 +130,7 @@ class V2TempData {
       fallbackImagePath: 'assets/images/item_2.png',
       blindDescription:
           'Önünde camlı, uzun bir kitap dolabı yükseliyor. '
-          'Raflarda eski ciltler sıralanmış ve kapağında küçük bir kilit var.',
+          'Cam kapağı kilitli.',
     ),
     V2WallModel(
       id: 'wall_painting',
@@ -138,7 +139,7 @@ class V2TempData {
       fallbackImagePath: 'assets/images/item_3.png',
       blindDescription:
           'Duvarda yaldız çerçeveli büyük bir tablo asılı. '
-          'Bir kenarı duvardan hafifçe ayrılmış ve arkasından soğuk bir metal parıltısı sızıyor.',
+          'Bir kenarı duvardan hafifçe ayrılmış gibi duruyor.',
     ),
     V2WallModel(
       id: 'wall_door',
@@ -146,10 +147,50 @@ class V2TempData {
       v2ImagePath: 'assets/images/v2/wall_door.png',
       fallbackImagePath: 'assets/images/item_4.png',
       blindDescription:
-          'Odanın en karanlık köşesinde demir kuşaklı ağır bir meşe kapı duruyor. '
-          'Aralığından serin gece havası sızıyor.',
+          'Odanın en karanlık köşesinde demir kuşaklı ağır bir meşe kapı ve '
+          'üzerinde büyük bir demir kilit duruyor.',
     ),
   ];
+
+  static String getWallBlindDescription(String wallId, Set<String> flags) {
+    switch (wallId) {
+      case 'wall_desk':
+        if (flags.contains('lamp_lifted') &&
+            !flags.contains('brass_key_taken')) {
+          return 'Önünde tozlu okuma masası duruyor. Gaz lambası kenara çekilmiş '
+              've altında küçük bir şey parlıyor.';
+        }
+        if (flags.contains('brass_key_taken')) {
+          return 'Önünde tozlu okuma masası duruyor. Üstünde sönmüş gaz lambası '
+              've eski kapanış notu var.';
+        }
+        return 'Önünde tozlu bir okuma masası duruyor. Üstünde sönmüş bir gaz '
+            'lambası ve yarım kalmış kâğıtlar var.';
+      case 'wall_cabinet':
+        if (flags.contains('cabinet_unlocked')) {
+          return 'Önünde camlı kitap dolabı duruyor. Kapağı açık ve içeride '
+              'eski kitaplar duruyor.';
+        }
+        return 'Önünde camlı, uzun bir kitap dolabı yükseliyor. Cam kapağı kilitli.';
+      case 'wall_painting':
+        if (flags.contains('iron_key_taken')) {
+          return 'Yaldızlı tablo yana açılmış, arkasındaki çelik kasa açık ve boş.';
+        }
+        if (flags.contains('safe_unlocked')) {
+          return 'Yaldızlı tablo yana açılmış, arkasındaki çelik kasa açık duruyor.';
+        }
+        if (flags.contains('painting_opened')) {
+          return 'Yaldızlı tablo yana açılmış, arkasında şifreli bir çelik kasa bulunuyor.';
+        }
+        return 'Duvarda yaldız çerçeveli büyük bir tablo asılı. '
+            'Bir kenarı duvardan hafifçe ayrılmış gibi duruyor.';
+      case 'wall_door':
+        return 'Odanın en karanlık köşesinde demir kuşaklı ağır bir meşe kapı ve '
+            'üzerinde büyük bir demir kilit duruyor.';
+      default:
+        return '';
+    }
+  }
 
   static String getCloseupImagePath(String wallId, Set<String> flags) {
     switch (wallId) {
@@ -217,7 +258,7 @@ class V2TempData {
             id: 'hs_letter',
             name: 'Eski Mektup',
             blindDescription:
-                'Masanın sol yanında sararmış, yarım kalmış bir mektup duruyor.',
+                'Masanın sol yanında sararmış, el yazısıyla yazılmış bir not duruyor.',
             x: 0.12,
             y: 0.50,
             width: 0.34,

@@ -46,11 +46,21 @@ class _GameScreenState extends State<GameScreen> {
   bool _isZoomedIn = false;
   int _currentPage = _initialPage;
   int _currentWallIndex = 0;
+  int _blindHotspotIndex = 0;
+  bool _hasHeardBlindZoomHint = false;
   bool _isHintLoading = false;
   String? _visualHintBanner;
   String? _statusBannerText;
 
   V2WallModel get _currentWall => V2TempData.walls[_currentWallIndex];
+
+  List<V2HotspotModel> _currentActiveHotspots() =>
+      V2TempData.getActiveHotspots(_currentWall.id, _activeFlags);
+
+  int _safeBlindHotspotIndex(List<V2HotspotModel> hotspots) {
+    if (hotspots.isEmpty) return 0;
+    return _blindHotspotIndex.clamp(0, hotspots.length - 1);
+  }
 
   @override
   void initState() {
@@ -146,17 +156,30 @@ class _GameScreenState extends State<GameScreen> {
   }
 
   void _enterBlindModeFromHud() {
+    final hotspots = _currentActiveHotspots();
+    final bool keepZoom = _isZoomedIn && hotspots.isNotEmpty;
+
     setState(() {
       _isBlindMode = true;
-      _isZoomedIn = false;
+      _isZoomedIn = keepZoom;
+      _blindHotspotIndex = 0;
       _visualHintBanner = null;
       _statusBannerText = null;
     });
     _audioService.playEffect('tap.mp3');
-    _audioService.speak(
-      'Görme engelli modu açıldı. Şu an ${_currentWall.name} önündesin. '
-      '${_currentWall.blindDescription}',
-    );
+    if (keepZoom) {
+      final first = hotspots.first;
+      _audioService.speak(
+        'Görme engelli modu açıldı. ${_currentWall.name} yakın incelemesindesin. '
+        'Önünde ${hotspots.length} öğe var. İlk öğe: ${first.name}. '
+        '${first.blindDescription}',
+      );
+    } else {
+      _audioService.speak(
+        'Görme engelli modu açıldı. Şu an ${_currentWall.name} önündesin. '
+        '${V2TempData.getWallBlindDescription(_currentWall.id, _activeFlags)}',
+      );
+    }
   }
 
   void _exitBlindMode() {
@@ -166,7 +189,6 @@ class _GameScreenState extends State<GameScreen> {
     _pageController = PageController(initialPage: _currentPage);
     setState(() {
       _isBlindMode = false;
-      _isZoomedIn = false;
       _statusBannerText = null;
       _visualHintBanner = null;
     });
@@ -333,9 +355,19 @@ class _GameScreenState extends State<GameScreen> {
     if (unlocked == true) {
       setState(() {
         _activeFlags.add('safe_unlocked');
+        _blindHotspotIndex = 0;
       });
       _audioService.playEffect('success.mp3');
-      _showVisualStatus('Kasa açıldı! İçinde iri bir demir anahtar duruyor.');
+      if (_isBlindMode) {
+        _audioService.speak(
+          'Çelik kasa açıldı. İçinde iri bir demir anahtar duruyor. '
+          'Almak için çift tıkla.',
+        );
+      } else {
+        _showVisualStatus('Kasa açıldı! İçinde iri bir demir anahtar duruyor.');
+      }
+    } else if (_isBlindMode) {
+      _audioService.speak('Şifre ekranından çıkıldı. Çelik kasa önündesin.');
     }
   }
 
@@ -367,6 +399,8 @@ class _GameScreenState extends State<GameScreen> {
       _inventoryIds.clear();
       _selectedItemId = null;
       _isZoomedIn = false;
+      _blindHotspotIndex = 0;
+      _hasHeardBlindZoomHint = false;
       _isHintLoading = false;
       _statusBannerText = null;
       _visualHintBanner = null;
@@ -388,12 +422,32 @@ class _GameScreenState extends State<GameScreen> {
     });
   }
 
-  // --- Görme Engelli Modu (360° Siyah Ekran) ---
+  // --- Görme Engelli Modu (Çok Katmanlı 360° Siyah Ekran) ---
 
   void _onBlindVerticalDragEnd(DragEndDetails details) {
     final double? velocity = details.primaryVelocity;
-    if (velocity != null && velocity < -300) {
+    if (velocity == null) return;
+
+    if (velocity < -300) {
       _cycleBlindInventory();
+      return;
+    }
+
+    if (velocity > 300) {
+      if (_isZoomedIn) {
+        setState(() {
+          _isZoomedIn = false;
+          _blindHotspotIndex = 0;
+        });
+        _audioService.playEffect('tap.mp3');
+        _audioService.speak('Odaya döndün. ${_currentWall.name} önündesin.');
+      } else {
+        _audioService.playEffect('tap.mp3');
+        _audioService.speak(
+          'Zaten oda görünümündesin. İncelemek için çift tıkla, '
+          'cebindeki eşyalar için yukarı kaydır.',
+        );
+      }
     }
   }
 
@@ -426,9 +480,23 @@ class _GameScreenState extends State<GameScreen> {
     final velocity = details.primaryVelocity ?? 0;
     if (velocity.abs() < 100) return;
 
-    final wallCount = V2TempData.walls.length;
     final int delta = velocity < 0 ? 1 : -1;
 
+    if (_isZoomedIn) {
+      final hotspots = _currentActiveHotspots();
+      _audioService.stopSpeaking();
+      _audioService.playEffect('tap.mp3');
+      if (hotspots.isEmpty) return;
+
+      final int currentSafe = _safeBlindHotspotIndex(hotspots);
+      setState(() {
+        _blindHotspotIndex = (currentSafe + delta + hotspots.length) %
+            hotspots.length;
+      });
+      return;
+    }
+
+    final wallCount = V2TempData.walls.length;
     setState(() {
       _currentPage += delta;
       _currentWallIndex = (_currentWallIndex + delta + wallCount) % wallCount;
@@ -439,16 +507,217 @@ class _GameScreenState extends State<GameScreen> {
 
   void _onBlindSingleTap() {
     _audioService.playEffect('tap.mp3');
+    if (_isZoomedIn) {
+      final hotspots = _currentActiveHotspots();
+      if (hotspots.isEmpty) {
+        _audioService.speak('Bu duvarda inceleyecek başka bir şey kalmadı.');
+        return;
+      }
+      final int safeIdx = _safeBlindHotspotIndex(hotspots);
+      if (safeIdx != _blindHotspotIndex) {
+        setState(() => _blindHotspotIndex = safeIdx);
+      }
+      final hs = hotspots[safeIdx];
+      _audioService.speak('${hs.name}. ${hs.blindDescription}');
+      return;
+    }
+
     _audioService.speak(
-      '${_currentWall.name}. ${_currentWall.blindDescription}',
+      '${_currentWall.name}. '
+      '${V2TempData.getWallBlindDescription(_currentWall.id, _activeFlags)}',
     );
   }
 
-  void _onBlindDoubleTap() {
-    _audioService.playEffect('tap.mp3');
-    _audioService.speak(
-      '${_currentWall.name} yakından inceleme bir sonraki adımda eklenecek.',
-    );
+  Future<void> _onBlindDoubleTap() async {
+    final hotspots = _currentActiveHotspots();
+
+    if (!_isZoomedIn) {
+      if (hotspots.isEmpty) {
+        _audioService.playEffect('tap.mp3');
+        _audioService.speak('Bu duvarda inceleyecek başka bir şey kalmadı.');
+        return;
+      }
+
+      final bool showFirstTimeHint = !_hasHeardBlindZoomHint;
+      setState(() {
+        _isZoomedIn = true;
+        _blindHotspotIndex = 0;
+        _hasHeardBlindZoomHint = true;
+      });
+      _audioService.playEffect('tap.mp3');
+
+      final first = hotspots.first;
+      final String hintSuffix = showFirstTimeHint
+          ? ' Öğeler arasında sağa sola kaydır, etkileşim için çift tıkla, '
+                'odaya dönmek için aşağı kaydır.'
+          : '';
+      _audioService.speak(
+        '${_currentWall.name} yakından inceleniyor. Önünde ${hotspots.length} öğe var. '
+        'İlk öğe: ${first.name}. ${first.blindDescription}$hintSuffix',
+      );
+      return;
+    }
+
+    if (hotspots.isEmpty) {
+      _audioService.playEffect('tap.mp3');
+      _audioService.speak('Bu duvarda inceleyecek başka bir şey kalmadı.');
+      return;
+    }
+
+    final int safeIdx = _safeBlindHotspotIndex(hotspots);
+    if (safeIdx != _blindHotspotIndex) {
+      setState(() => _blindHotspotIndex = safeIdx);
+    }
+    await _onBlindHotspotInteract(hotspots[safeIdx]);
+  }
+
+  Future<void> _onBlindHotspotInteract(V2HotspotModel hs) async {
+    switch (hs.id) {
+      case 'hs_letter':
+        setState(() {
+          _activeFlags.add('letter_read');
+        });
+        _audioService.playEffect('tap.mp3');
+        _audioService.speak(
+          '${V2TempData.letterTitle}. ${V2TempData.letterBody}',
+        );
+        break;
+
+      case 'hs_lamp':
+        if (!_activeFlags.contains('lamp_lifted')) {
+          setState(() {
+            _activeFlags.add('lamp_lifted');
+          });
+          _audioService.playEffect('success.mp3');
+          _audioService.speak(
+            'Gaz lambasını kaldırdın. Altında küçük bir şey parlıyor. '
+            'Sağa veya sola kaydırıp yeni öğeyi bulabilirsin.',
+          );
+        } else {
+          _audioService.playEffect('tap.mp3');
+          _audioService.speak(
+            'Sönmüş eski bir gaz lambası, zaten kenara çekilmiş.',
+          );
+        }
+        break;
+
+      case 'hs_brass_key':
+        setState(() {
+          _activeFlags.add('brass_key_taken');
+          if (!_inventoryIds.contains('item_brass_key')) {
+            _inventoryIds.add('item_brass_key');
+          }
+          final updated = _currentActiveHotspots();
+          _blindHotspotIndex = _safeBlindHotspotIndex(updated);
+        });
+        _audioService.playEffect('success.mp3');
+        _audioService.speak(
+          'Küçük Pirinç Anahtar cebine eklendi. '
+          'Cebindeki eşyaları seçmek için yukarı kaydırabilirsin.',
+        );
+        break;
+
+      case 'hs_cabinet_lock':
+        if (_selectedItemId == 'item_brass_key') {
+          setState(() {
+            _activeFlags.add('cabinet_unlocked');
+            _inventoryIds.remove('item_brass_key');
+            _selectedItemId = null;
+            _blindHotspotIndex = 0;
+          });
+          _audioService.playEffect('success.mp3');
+          _audioService.speak(
+            'Pirinç kilit açıldı ve dolap kapağı aralandı. '
+            'İçeride eski deri ciltli bir kitap duruyor. İncelemek için çift tıkla.',
+          );
+        } else if (_selectedItemId != null) {
+          _audioService.playEffect('error.mp3');
+          _audioService.speak(
+            'Elindeki eşya bu kilide uymuyor. '
+            'Başka eşya seçmek için yukarı kaydırabilirsin.',
+          );
+        } else if (_inventoryIds.isNotEmpty) {
+          _audioService.playEffect('error.mp3');
+          _audioService.speak(
+            'Camlı dolap kilitli. Elini cebine attın. '
+            'Cebindeki eşyayı seçmek için yukarı kaydırıp tekrar çift tıkla.',
+          );
+        } else {
+          _audioService.playEffect('error.mp3');
+          _audioService.speak(
+            'Camlı dolap kilitli. Zarif ve küçük bir anahtar gerekiyor.',
+          );
+        }
+        break;
+
+      case 'hs_book':
+        setState(() {
+          _activeFlags.add('book_read');
+        });
+        _audioService.playEffect('tap.mp3');
+        _audioService.speak(
+          '${V2TempData.bookTitle}. ${V2TempData.bookBodyBlind}',
+        );
+        break;
+
+      case 'hs_painting':
+        setState(() {
+          _activeFlags.add('painting_opened');
+          _blindHotspotIndex = 0;
+        });
+        _audioService.playEffect('success.mp3');
+        _audioService.speak(
+          'Tablo menteşesinden yana açıldı. Arkasında gizli bir çelik kasa var. '
+          'Şifreyi girmek için çift tıkla.',
+        );
+        break;
+
+      case 'hs_safe_dial':
+        await _openSafePasscode();
+        break;
+
+      case 'hs_iron_key':
+        setState(() {
+          _activeFlags.add('iron_key_taken');
+          if (!_inventoryIds.contains('item_iron_key')) {
+            _inventoryIds.add('item_iron_key');
+          }
+          _isZoomedIn = false;
+          _blindHotspotIndex = 0;
+        });
+        _audioService.playEffect('success.mp3');
+        _audioService.speak(
+          'Büyük Demir Anahtar cebine eklendi. '
+          'Kasada başka bir şey kalmadı, oda görünümüne döndün.',
+        );
+        break;
+
+      case 'hs_door_lock':
+        if (_selectedItemId == 'item_iron_key') {
+          setState(() {
+            _activeFlags.add('door_unlocked');
+            _inventoryIds.remove('item_iron_key');
+            _selectedItemId = null;
+          });
+          _audioService.playEffect('door_open.mp3');
+          await _openVictoryScreen();
+        } else if (_selectedItemId != null) {
+          _audioService.playEffect('error.mp3');
+          _audioService.speak('Elindeki eşya bu ağır kilide uymuyor.');
+        } else if (_inventoryIds.isNotEmpty) {
+          _audioService.playEffect('error.mp3');
+          _audioService.speak(
+            'Ağır meşe kapı kilitli. Elini cebine attın. '
+            'Cebindeki eşyayı seçmek için yukarı kaydırıp tekrar çift tıkla.',
+          );
+        } else {
+          _audioService.playEffect('error.mp3');
+          _audioService.speak(
+            'Ağır meşe kapı kilitli. Büyük bir anahtar gerekiyor.',
+          );
+        }
+        break;
+    }
   }
 
   // --- Gemini AI İpucu ---
