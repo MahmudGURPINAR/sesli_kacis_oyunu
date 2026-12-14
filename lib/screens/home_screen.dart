@@ -15,11 +15,12 @@ class _HomeScreenState extends State<HomeScreen>
   static const Color _antiqueGold = Color(0xFFD4AF37);
   static const Color _ivoryCream = Color(0xFFF3EAD8);
   static const String _welcomeAnnouncement =
-      '${GameData.gameTitle}. Görme engelli moduyla başlamak için ekrana uzun bas.';
+      '${GameData.gameTitle}. Görme engelli moduna geçmek için ekrana uzun bas.';
 
   final AudioService _audioService = AudioService();
   late final AnimationController _fadeController;
   late final Animation<double> _fadeAnimation;
+  bool _isBlindMode = false;
   bool _isNavigating = false;
 
   @override
@@ -43,9 +44,29 @@ class _HomeScreenState extends State<HomeScreen>
     await _audioService.speak(_welcomeAnnouncement);
   }
 
-  void _repeatAnnouncement() {
+  void _onScreenTap() {
     if (_isNavigating) return;
-    _audioService.speak(_welcomeAnnouncement);
+    if (_isBlindMode) {
+      _startGame(isBlindMode: true);
+    } else {
+      _audioService.speak(_welcomeAnnouncement);
+    }
+  }
+
+  void _toggleBlindMode() {
+    if (_isNavigating) return;
+    setState(() {
+      _isBlindMode = !_isBlindMode;
+    });
+    _audioService.playEffect('tap.mp3');
+    if (_isBlindMode) {
+      _audioService.speak(
+        'Görme engelli modu açıldı. Oyuna başlamak için ekranın herhangi bir yerine dokun. '
+        'Kapatmak için tekrar uzun bas.',
+      );
+    } else {
+      _audioService.speak('Görme engelli modu kapatıldı.');
+    }
   }
 
   Future<void> _startGame({required bool isBlindMode}) async {
@@ -77,12 +98,24 @@ class _HomeScreenState extends State<HomeScreen>
 
   @override
   Widget build(BuildContext context) {
+    if (_isBlindMode) {
+      return Scaffold(
+        backgroundColor: Colors.black,
+        body: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: _onScreenTap,
+          onLongPress: _toggleBlindMode,
+          child: const SizedBox.expand(),
+        ),
+      );
+    }
+
     return Scaffold(
       backgroundColor: const Color(0xFF0A0A10),
       body: GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onTap: _repeatAnnouncement,
-        onLongPress: () => _startGame(isBlindMode: true),
+        onTap: _onScreenTap,
+        onLongPress: _toggleBlindMode,
         child: Stack(
           fit: StackFit.expand,
           children: [
@@ -230,7 +263,7 @@ class _HomeScreenState extends State<HomeScreen>
         children: [
           ElevatedButton(
             onPressed: () => _startGame(isBlindMode: false),
-            onLongPress: () => _startGame(isBlindMode: true),
+            onLongPress: _toggleBlindMode,
             style: ElevatedButton.styleFrom(
               backgroundColor: const Color.fromARGB(210, 24, 19, 15),
               foregroundColor: _ivoryCream,

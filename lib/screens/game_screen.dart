@@ -1,9 +1,20 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
-import '../data/game_data.dart';
 import '../services/audio_service.dart';
 import '../services/gemini_service.dart';
-import 'passcode_screen.dart';
-import 'victory_screen.dart';
+import 'v2_temp_data.dart';
+
+class _RoomScrollBehavior extends MaterialScrollBehavior {
+  const _RoomScrollBehavior();
+
+  @override
+  Set<PointerDeviceKind> get dragDevices => const {
+    PointerDeviceKind.touch,
+    PointerDeviceKind.mouse,
+    PointerDeviceKind.trackpad,
+    PointerDeviceKind.stylus,
+  };
+}
 
 class GameScreen extends StatefulWidget {
   final bool initialBlindMode;
@@ -15,194 +26,163 @@ class GameScreen extends StatefulWidget {
 }
 
 class _GameScreenState extends State<GameScreen> {
+  static const int _initialPage = 4000;
+  static const Color _antiqueGold = Color(0xFFD4AF37);
+  static const Color _ivoryCream = Color(0xFFF3EAD8);
+
   final AudioService _audioService = AudioService();
   final GeminiService _geminiService = GeminiService();
-  final Set<String> _solvedObjectIds = {};
+  late final PageController _pageController;
+
   late bool _isBlindMode;
+  int _currentPage = _initialPage;
+  int _currentWallIndex = 0;
   bool _isHintLoading = false;
-  int _currentIndex = 0;
-  String _lastFeedback = GameData.storyIntro;
+  String? _visualHintBanner;
 
-  PuzzleObject get _currentObject => GameData.objects[_currentIndex];
-
-  bool _isSolved(PuzzleObject obj) => _solvedObjectIds.contains(obj.id);
-
-  bool _isLocked(PuzzleObject obj) =>
-      obj.requiredItemId != null &&
-      !_solvedObjectIds.contains(obj.requiredItemId);
+  V2WallModel get _currentWall => V2TempData.walls[_currentWallIndex];
 
   @override
   void initState() {
     super.initState();
     _isBlindMode = widget.initialBlindMode;
+    _pageController = PageController(initialPage: _initialPage);
     _initAudioAndSpeakIntro();
   }
 
   Future<void> _initAudioAndSpeakIntro() async {
     await _audioService.init();
     if (!mounted) return;
-    await _audioService.speak(GameData.storyIntro);
+    await _audioService.speak(
+      _isBlindMode ? V2TempData.storyIntroBlind : V2TempData.storyIntroVisual,
+    );
   }
 
   @override
   void dispose() {
+    _pageController.dispose();
     _audioService.stopSpeaking();
     _audioService.dispose();
     super.dispose();
   }
 
-  void _updateFeedback(String message) {
-    setState(() {
-      _lastFeedback = message;
-    });
-    _audioService.speak(message);
+  String _legacyStepIdForWall(String wallId) {
+    switch (wallId) {
+      case 'wall_desk':
+        return 'obj_1';
+      case 'wall_cabinet':
+        return 'obj_2';
+      case 'wall_painting':
+        return 'obj_3';
+      case 'wall_door':
+        return 'obj_4';
+      default:
+        return 'obj_1';
+    }
   }
 
-  void _navigateObject(int delta) {
-    final objectCount = GameData.objects.length;
+  void _onVisualPageChanged(int page) {
+    final newIndex = page % V2TempData.walls.length;
     setState(() {
-      _currentIndex = (_currentIndex + delta + objectCount) % objectCount;
+      _currentPage = page;
+      _currentWallIndex = newIndex;
     });
     _audioService.playEffect('tap.mp3');
-    _updateFeedback(_currentObject.singleTapText);
   }
 
-  void _onSwipe(DragEndDetails details) {
+  void _turnVisualWall(int delta) {
+    if (!_pageController.hasClients) return;
+    _pageController.animateToPage(
+      _currentPage + delta,
+      duration: const Duration(milliseconds: 420),
+      curve: Curves.easeOutCubic,
+    );
+  }
+
+  void _enterBlindModeFromHud() {
+    setState(() {
+      _isBlindMode = true;
+      _visualHintBanner = null;
+    });
+    _audioService.playEffect('tap.mp3');
+    _audioService.speak(
+      'Görme engelli modu açıldı. Şu an ${_currentWall.name} önündesin. '
+      '${_currentWall.blindDescription}',
+    );
+  }
+
+  // --- Görme Engelli Modu (360° Siyah Ekran) ---
+
+  void _onBlindSwipe(DragEndDetails details) {
     final velocity = details.primaryVelocity ?? 0;
     if (velocity.abs() < 100) return;
 
-    if (velocity < 0) {
-      _navigateObject(1);
-    } else {
-      _navigateObject(-1);
-    }
-  }
+    final wallCount = V2TempData.walls.length;
+    final int delta = velocity < 0 ? 1 : -1;
 
-  void _onSingleTap() {
+    setState(() {
+      _currentPage += delta;
+      _currentWallIndex = (_currentWallIndex + delta + wallCount) % wallCount;
+    });
     _audioService.playEffect('tap.mp3');
-    _updateFeedback(_currentObject.singleTapText);
-  }
-
-  void _interactWithCurrentObject() {
-    final obj = _currentObject;
-
-    if (_solvedObjectIds.contains(obj.id)) {
-      _audioService.playEffect('tap.mp3');
-      _updateFeedback(obj.alreadySolvedText);
-      return;
-    }
-
-    if (obj.requiredItemId != null &&
-        !_solvedObjectIds.contains(obj.requiredItemId)) {
-      _audioService.playEffect('error.mp3');
-      _updateFeedback(obj.lockedText);
-      return;
-    }
-
-    if (obj.passcode != null) {
-      _openPasscodeKeypad(obj);
-      return;
-    }
-
-    setState(() {
-      _solvedObjectIds.add(obj.id);
-    });
-
-    if (obj.id == GameData.objects.last.id) {
-      _audioService.playEffect('door_open.mp3');
-      _openVictoryScreen(obj);
-      return;
-    }
-
-    _audioService.playEffect('success.mp3');
-    _updateFeedback(obj.solvedText);
-  }
-
-  Future<void> _openVictoryScreen(PuzzleObject obj) async {
-    final String victoryText = GameData.victoryMessage.trim().isNotEmpty
-        ? GameData.victoryMessage
-        : obj.solvedText;
-
-    final String? action = await Navigator.push<String>(
-      context,
-      MaterialPageRoute<String>(
-        builder: (_) => VictoryScreen(
-          audioService: _audioService,
-          isBlindMode: _isBlindMode,
-          victoryText: victoryText,
-          victoryImagePath: 'assets/images/victory_bg.png',
-        ),
-      ),
+    _audioService.speak(
+      '${_currentWall.name}. ${_currentWall.blindDescription}',
     );
-
-    if (!mounted) return;
-
-    if (action == 'restart') {
-      _resetGame();
-    } else {
-      Navigator.pop(context);
-    }
   }
 
-  void _resetGame() {
-    setState(() {
-      _solvedObjectIds.clear();
-      _currentIndex = 0;
-      _isHintLoading = false;
-      _lastFeedback = GameData.storyIntro;
-    });
-    _audioService.speak(GameData.storyIntro);
-  }
-
-  Future<void> _openPasscodeKeypad(PuzzleObject obj) async {
-    final passcode = obj.passcode;
-    if (passcode == null) return;
-
-    final bool? unlocked = await Navigator.push<bool>(
-      context,
-      MaterialPageRoute<bool>(
-        builder: (_) => PasscodeScreen(
-          audioService: _audioService,
-          isBlindMode: _isBlindMode,
-          expectedPasscode: passcode,
-          objectName: obj.name,
-        ),
-      ),
+  void _onBlindSingleTap() {
+    _audioService.playEffect('tap.mp3');
+    _audioService.speak(
+      '${_currentWall.name}. ${_currentWall.blindDescription}',
     );
-
-    if (!mounted) return;
-
-    if (unlocked == true) {
-      setState(() {
-        _solvedObjectIds.add(obj.id);
-      });
-      _audioService.playEffect('success.mp3');
-      _updateFeedback(obj.solvedText);
-    } else {
-      _updateFeedback('Şifre ekranından çıkıldı. ${obj.name} üzerindesin.');
-    }
   }
+
+  void _onBlindDoubleTap() {
+    _audioService.playEffect('tap.mp3');
+    _audioService.speak(
+      '${_currentWall.name} yakından inceleme bir sonraki adımda eklenecek.',
+    );
+  }
+
+  // --- Gemini AI İpucu ---
 
   Future<void> _requestHint() async {
     if (_isHintLoading) return;
 
     setState(() {
       _isHintLoading = true;
-      _lastFeedback = 'İpucu hazırlanıyor...';
+      if (!_isBlindMode) {
+        _visualHintBanner = 'İpucu hazırlanıyor...';
+      }
     });
     _audioService.playEffect('tap.mp3');
-    _audioService.speak('İpucu hazırlanıyor, lütfen bekle.');
+    if (_isBlindMode) {
+      _audioService.speak('İpucu hazırlanıyor, lütfen bekle.');
+    }
 
     try {
       final hint = await _geminiService.getHint(
-        currentStepId: _currentObject.id,
-        solvedObjectIds: _solvedObjectIds.toList(),
+        currentStepId: _legacyStepIdForWall(_currentWall.id),
+        solvedObjectIds: const [],
       );
       if (!mounted) return;
-      _updateFeedback(hint);
+      if (_isBlindMode) {
+        _audioService.speak(hint);
+      } else {
+        setState(() {
+          _visualHintBanner = hint;
+        });
+      }
     } catch (_) {
       if (!mounted) return;
-      _updateFeedback('İpucu şu an alınamıyor, lütfen tekrar dene.');
+      const errorText = 'İpucu şu an alınamıyor, lütfen tekrar dene.';
+      if (_isBlindMode) {
+        _audioService.speak(errorText);
+      } else {
+        setState(() {
+          _visualHintBanner = errorText;
+        });
+      }
     } finally {
       if (mounted) {
         setState(() => _isHintLoading = false);
@@ -210,112 +190,164 @@ class _GameScreenState extends State<GameScreen> {
     }
   }
 
-  IconData _iconForObject(String objectId) {
-    switch (objectId) {
-      case 'obj_1':
+  IconData _iconForWall(String wallId) {
+    switch (wallId) {
+      case 'wall_desk':
         return Icons.table_restaurant;
-      case 'obj_2':
+      case 'wall_cabinet':
         return Icons.menu_book;
-      case 'obj_3':
-        return Icons.lock_outline;
-      case 'obj_4':
+      case 'wall_painting':
+        return Icons.image_outlined;
+      case 'wall_door':
         return Icons.door_front_door_outlined;
       default:
-        return Icons.search;
+        return Icons.explore_outlined;
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: _isBlindMode ? Colors.black : const Color(0xFF1A1A1A),
-      appBar: AppBar(
-        backgroundColor: _isBlindMode ? Colors.black : const Color(0xFF1E1E1E),
-        elevation: 0,
-        title: Text(
-          _isBlindMode ? '' : GameData.gameTitle,
-          style: const TextStyle(fontSize: 18),
+    if (_isBlindMode) {
+      return Scaffold(
+        backgroundColor: Colors.black,
+        body: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onHorizontalDragEnd: _onBlindSwipe,
+          onTap: _onBlindSingleTap,
+          onDoubleTap: _onBlindDoubleTap,
+          onLongPress: _requestHint,
+          child: const SizedBox.expand(),
         ),
-        actions: [
-          if (!_isBlindMode)
-            IconButton(
-              tooltip: 'İpucu Al',
-              onPressed: _isHintLoading ? null : _requestHint,
-              icon: _isHintLoading
-                  ? const SizedBox(
-                      width: 20,
-                      height: 20,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: Colors.amber,
-                      ),
-                    )
-                  : const Icon(
-                      Icons.lightbulb_outline,
-                      color: Colors.amber,
-                    ),
+      );
+    }
+
+    return Scaffold(
+      backgroundColor: Colors.black,
+      body: Center(
+        child: AspectRatio(
+          aspectRatio: 9 / 16,
+          child: ClipRect(
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                ScrollConfiguration(
+                  behavior: const _RoomScrollBehavior(),
+                  child: PageView.builder(
+                    controller: _pageController,
+                    onPageChanged: _onVisualPageChanged,
+                    itemBuilder: (context, pageIndex) {
+                      final wallIndex = pageIndex % V2TempData.walls.length;
+                      final wall = V2TempData.walls[wallIndex];
+                      return _buildAnimatedWallPage(pageIndex, wall);
+                    },
+                  ),
+                ),
+                _buildEdgeTurnArrow(isLeft: true),
+                _buildEdgeTurnArrow(isLeft: false),
+                _buildTopHud(),
+                if (_visualHintBanner != null) _buildHintBanner(),
+              ],
             ),
-          IconButton(
-            tooltip: _isBlindMode ? 'Normal Moda Dön' : 'Görme Engelli Modu',
-            icon: Icon(
-              _isBlindMode ? Icons.visibility : Icons.visibility_off,
-              color: _isBlindMode ? Colors.white24 : Colors.amber,
-            ),
-            onPressed: () {
-              setState(() => _isBlindMode = !_isBlindMode);
-              _updateFeedback(
-                _isBlindMode
-                    ? 'Görme engelli modu açıldı. Ekran karartıldı.'
-                    : 'Standart görsel moda geçildi.',
-              );
-            },
           ),
-        ],
-      ),
-      body: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: _isBlindMode ? _onSingleTap : _interactWithCurrentObject,
-        onDoubleTap: _isBlindMode ? _interactWithCurrentObject : null,
-        onLongPress: _requestHint,
-        onHorizontalDragEnd: _onSwipe,
-        child: _isBlindMode ? _buildBlindView() : _buildVisualView(),
+        ),
       ),
     );
   }
 
-  Widget _buildBlindView() {
-    // Görme engelli modunda ekran tamamen karartılır.
-    return const SizedBox.expand();
+  Widget _buildAnimatedWallPage(int pageIndex, V2WallModel wall) {
+    return AnimatedBuilder(
+      animation: _pageController,
+      builder: (context, child) {
+        double pageOffset;
+        if (_pageController.hasClients &&
+            _pageController.position.hasContentDimensions) {
+          pageOffset =
+              (_pageController.page ?? _currentPage.toDouble()) -
+              pageIndex.toDouble();
+        } else {
+          pageOffset = (_currentPage - pageIndex).toDouble();
+        }
+
+        final double absOffset = pageOffset.abs().clamp(0.0, 1.0);
+        final double scale = 1.0 - (absOffset * 0.06);
+        final double rotationY = pageOffset.clamp(-1.0, 1.0) * 0.22;
+        final int dimAlpha = (absOffset * 145).round().clamp(0, 155);
+
+        final Matrix4 perspective = Matrix4.identity()
+          ..setEntry(3, 2, 0.0012)
+          ..rotateY(rotationY);
+
+        return Transform(
+          alignment: Alignment.center,
+          transform: perspective,
+          child: Transform.scale(
+            scale: scale,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                child!,
+                if (dimAlpha > 0)
+                  ColoredBox(color: Color.fromARGB(dimAlpha, 4, 4, 8)),
+              ],
+            ),
+          ),
+        );
+      },
+      child: _buildWallScene(wall),
+    );
   }
 
-  Widget _buildVisualView() {
-    final currentObject = _currentObject;
-    final bool solved = _isSolved(currentObject);
-    final bool locked = _isLocked(currentObject);
-    final bool needsPasscode = !solved && !locked && currentObject.passcode != null;
+  Widget _buildWallScene(V2WallModel wall) {
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        Image.asset(
+          wall.v2ImagePath,
+          fit: BoxFit.cover,
+          alignment: Alignment.center,
+          errorBuilder: (context, error, stackTrace) {
+            return _buildFallbackWallPreview(wall);
+          },
+        ),
+        const IgnorePointer(
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.centerLeft,
+                end: Alignment.centerRight,
+                stops: [0.0, 0.14, 0.86, 1.0],
+                colors: [
+                  Color.fromARGB(135, 4, 4, 8),
+                  Color.fromARGB(0, 4, 4, 8),
+                  Color.fromARGB(0, 4, 4, 8),
+                  Color.fromARGB(135, 4, 4, 8),
+                ],
+              ),
+            ),
+          ),
+        ),
+        const IgnorePointer(
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                stops: [0.0, 0.2, 0.8, 1.0],
+                colors: [
+                  Color.fromARGB(140, 6, 6, 10),
+                  Color.fromARGB(0, 6, 6, 10),
+                  Color.fromARGB(0, 6, 6, 10),
+                  Color.fromARGB(170, 6, 6, 10),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
 
-    final String statusLabel;
-    final Color statusColor;
-    final IconData statusIcon;
-
-    if (solved) {
-      statusLabel = 'Çözüldü';
-      statusColor = Colors.greenAccent;
-      statusIcon = Icons.check_circle_outline;
-    } else if (locked) {
-      statusLabel = 'Kilitli';
-      statusColor = Colors.redAccent;
-      statusIcon = Icons.lock_outline;
-    } else if (needsPasscode) {
-      statusLabel = 'Şifre Bekliyor';
-      statusColor = Colors.amber;
-      statusIcon = Icons.dialpad;
-    } else {
-      statusLabel = 'İncelenebilir';
-      statusColor = Colors.amber;
-      statusIcon = Icons.touch_app;
-    }
-
+  Widget _buildFallbackWallPreview(V2WallModel wall) {
     return Stack(
       fit: StackFit.expand,
       children: [
@@ -324,211 +356,280 @@ class _GameScreenState extends State<GameScreen> {
           fit: BoxFit.cover,
           alignment: Alignment.center,
           errorBuilder: (context, error, stackTrace) {
-            return const ColoredBox(color: Color(0xFF1A1A1A));
+            return const ColoredBox(color: Color(0xFF14121C));
           },
         ),
-        const DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [
-                Color.fromARGB(175, 10, 10, 16),
-                Color.fromARGB(235, 10, 10, 16),
+        const ColoredBox(color: Color.fromARGB(165, 8, 8, 14)),
+        Center(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 32.0),
+            child: AspectRatio(
+              aspectRatio: 1,
+              child: Container(
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(
+                    color: const Color.fromARGB(140, 212, 175, 55),
+                    width: 1.3,
+                  ),
+                  boxShadow: const [
+                    BoxShadow(
+                      color: Color.fromARGB(190, 0, 0, 0),
+                      blurRadius: 28,
+                      offset: Offset(0, 12),
+                    ),
+                  ],
+                ),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(18.5),
+                  child: Image.asset(
+                    wall.fallbackImagePath,
+                    fit: BoxFit.cover,
+                    alignment: Alignment.center,
+                    errorBuilder: (context, error, stackTrace) {
+                      return DecoratedBox(
+                        decoration: const BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                            colors: [Color(0xFF231F2B), Color(0xFF121018)],
+                          ),
+                        ),
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Icon(
+                              _iconForWall(wall.id),
+                              size: 64,
+                              color: _antiqueGold,
+                            ),
+                            const SizedBox(height: 14),
+                            Text(
+                              wall.name,
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(
+                                fontSize: 20,
+                                fontWeight: FontWeight.w600,
+                                color: _ivoryCream,
+                              ),
+                            ),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildTopHud() {
+    return Positioned(
+      top: 0,
+      left: 0,
+      right: 0,
+      child: DecoratedBox(
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [
+              Color.fromARGB(215, 6, 6, 12),
+              Color.fromARGB(120, 6, 6, 12),
+              Color.fromARGB(0, 6, 6, 12),
+            ],
+          ),
+        ),
+        child: SafeArea(
+          bottom: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(8.0, 6.0, 8.0, 16.0),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                IconButton(
+                  tooltip: 'Ana Menüye Dön',
+                  onPressed: () => Navigator.pop(context),
+                  icon: const Icon(
+                    Icons.arrow_back_ios_new_rounded,
+                    size: 20,
+                    color: _ivoryCream,
+                  ),
+                ),
+                Expanded(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        _currentWall.name,
+                        textAlign: TextAlign.center,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontFamily: 'serif',
+                          fontSize: 17,
+                          fontWeight: FontWeight.w600,
+                          letterSpacing: 1.2,
+                          color: _ivoryCream,
+                          shadows: [
+                            Shadow(
+                              color: Color.fromARGB(200, 0, 0, 0),
+                              blurRadius: 8,
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: List.generate(V2TempData.walls.length, (
+                          index,
+                        ) {
+                          final bool isActive = index == _currentWallIndex;
+                          return AnimatedContainer(
+                            duration: const Duration(milliseconds: 220),
+                            margin: const EdgeInsets.symmetric(horizontal: 3.5),
+                            width: isActive ? 18 : 6,
+                            height: 6,
+                            decoration: BoxDecoration(
+                              color: isActive
+                                  ? _antiqueGold
+                                  : const Color.fromARGB(115, 243, 234, 216),
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                          );
+                        }),
+                      ),
+                    ],
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'İpucu Al',
+                  onPressed: _isHintLoading ? null : _requestHint,
+                  icon: _isHintLoading
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: _antiqueGold,
+                          ),
+                        )
+                      : const Icon(
+                          Icons.lightbulb_outline,
+                          size: 22,
+                          color: _antiqueGold,
+                        ),
+                ),
+                IconButton(
+                  tooltip: 'Görme Engelli Modu',
+                  onPressed: _enterBlindModeFromHud,
+                  icon: const Icon(
+                    Icons.visibility_off_outlined,
+                    size: 22,
+                    color: _ivoryCream,
+                  ),
+                ),
               ],
             ),
           ),
         ),
-        SafeArea(
-          top: false,
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              final double maxByWidth = constraints.maxWidth - 48;
-              final double maxByHeight = constraints.maxHeight * 0.44;
-              final double cardSize =
-                  (maxByWidth < maxByHeight ? maxByWidth : maxByHeight)
-                      .clamp(150.0, 300.0);
+      ),
+    );
+  }
 
-              return Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 24.0,
-                  vertical: 16.0,
-                ),
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(
-                          'Nesne: ${_currentIndex + 1} / ${GameData.objects.length}',
-                          style: const TextStyle(
-                            fontSize: 13,
-                            color: Colors.white70,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        Text(
-                          'İlerleme: ${_solvedObjectIds.length} / ${GameData.objects.length}',
-                          style: const TextStyle(
-                            fontSize: 13,
-                            color: Colors.amber,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      currentObject.name,
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(
-                        fontSize: 20,
-                        fontWeight: FontWeight.bold,
-                        color: Colors.white,
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    Center(
-                      child: SizedBox(
-                        width: cardSize,
-                        height: cardSize,
-                        child: Container(
-                          decoration: BoxDecoration(
-                            color: const Color(0xFF222222),
-                            borderRadius: BorderRadius.circular(18),
-                            border: Border.all(color: statusColor, width: 1.5),
-                            boxShadow: const [
-                              BoxShadow(
-                                color: Colors.black54,
-                                blurRadius: 16,
-                                offset: Offset(0, 6),
-                              ),
-                            ],
-                          ),
-                          child: ClipRRect(
-                            borderRadius: BorderRadius.circular(16.5),
-                            child: Stack(
-                              fit: StackFit.expand,
-                              children: [
-                                Image.asset(
-                                  currentObject.imagePath,
-                                  fit: BoxFit.cover,
-                                  alignment: Alignment.center,
-                                  width: double.infinity,
-                                  height: double.infinity,
-                                  errorBuilder: (context, error, stackTrace) {
-                                    return Container(
-                                      decoration: const BoxDecoration(
-                                        gradient: LinearGradient(
-                                          begin: Alignment.topLeft,
-                                          end: Alignment.bottomRight,
-                                          colors: [
-                                            Color(0xFF262626),
-                                            Color(0xFF161616),
-                                          ],
-                                        ),
-                                      ),
-                                      padding: const EdgeInsets.all(20),
-                                      child: Column(
-                                        mainAxisAlignment:
-                                            MainAxisAlignment.center,
-                                        children: [
-                                          Icon(
-                                            _iconForObject(currentObject.id),
-                                            size: 64,
-                                            color: Colors.amber,
-                                          ),
-                                          const SizedBox(height: 16),
-                                          Text(
-                                            currentObject.name,
-                                            textAlign: TextAlign.center,
-                                            style: const TextStyle(
-                                              fontSize: 22,
-                                              fontWeight: FontWeight.bold,
-                                              color: Colors.white,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    );
-                                  },
-                                ),
-                                Positioned(
-                                  top: 12,
-                                  right: 12,
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 10,
-                                      vertical: 5,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: Colors.black87,
-                                      borderRadius: BorderRadius.circular(20),
-                                      border: Border.all(
-                                        color: statusColor,
-                                        width: 1,
-                                      ),
-                                    ),
-                                    child: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Icon(
-                                          statusIcon,
-                                          size: 14,
-                                          color: statusColor,
-                                        ),
-                                        const SizedBox(width: 6),
-                                        Text(
-                                          statusLabel,
-                                          style: TextStyle(
-                                            fontSize: 12,
-                                            fontWeight: FontWeight.w600,
-                                            color: statusColor,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 18),
-                    Flexible(
-                      child: Container(
-                        padding: const EdgeInsets.all(16),
-                        decoration: BoxDecoration(
-                          color: const Color.fromARGB(190, 12, 12, 18),
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: Colors.white12),
-                        ),
-                        child: SingleChildScrollView(
-                          child: Text(
-                            _lastFeedback,
-                            textAlign: TextAlign.center,
-                            style: const TextStyle(fontSize: 16, height: 1.4),
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 14),
-                    const Text(
-                      'Kaydır: Nesne Değiştir • Tıkla: Etkileşime Gir • Uzun Bas: İpucu',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(fontSize: 12, color: Colors.white70),
-                    ),
-                  ],
-                ),
-              );
-            },
+  Widget _buildEdgeTurnArrow({required bool isLeft}) {
+    return Align(
+      alignment: isLeft ? Alignment.centerLeft : Alignment.centerRight,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 6.0),
+        child: Material(
+          color: const Color.fromARGB(110, 10, 10, 16),
+          shape: const CircleBorder(
+            side: BorderSide(color: Color.fromARGB(90, 212, 175, 55), width: 1),
+          ),
+          child: InkWell(
+            customBorder: const CircleBorder(),
+            onTap: () => _turnVisualWall(isLeft ? -1 : 1),
+            child: Padding(
+              padding: const EdgeInsets.all(8.0),
+              child: Icon(
+                isLeft ? Icons.chevron_left_rounded : Icons.chevron_right_rounded,
+                size: 26,
+                color: const Color.fromARGB(215, 243, 234, 216),
+              ),
+            ),
           ),
         ),
-      ],
+      ),
+    );
+  }
+
+  Widget _buildHintBanner() {
+    return Positioned(
+      left: 16,
+      right: 16,
+      bottom: 24,
+      child: SafeArea(
+        top: false,
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
+          decoration: BoxDecoration(
+            color: const Color.fromARGB(220, 14, 12, 20),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+              color: const Color.fromARGB(150, 212, 175, 55),
+              width: 1.2,
+            ),
+            boxShadow: const [
+              BoxShadow(
+                color: Color.fromARGB(180, 0, 0, 0),
+                blurRadius: 16,
+                offset: Offset(0, 6),
+              ),
+            ],
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Padding(
+                padding: EdgeInsets.only(top: 2),
+                child: Icon(
+                  Icons.lightbulb_outline,
+                  size: 18,
+                  color: _antiqueGold,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  _visualHintBanner!,
+                  style: const TextStyle(
+                    fontSize: 13.5,
+                    height: 1.45,
+                    color: _ivoryCream,
+                  ),
+                ),
+              ),
+              IconButton(
+                tooltip: 'Kapat',
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                onPressed: () => setState(() => _visualHintBanner = null),
+                icon: const Icon(
+                  Icons.close_rounded,
+                  size: 18,
+                  color: Color.fromARGB(180, 243, 234, 216),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
