@@ -7,6 +7,7 @@ import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:http/http.dart' as http;
 
 import '../data/game_data.dart';
+import '../data/v2_game_data.dart';
 
 /// Gemini REST API ile oyuna özel, sesli okunmaya uygun ipucu üreten servis.
 class GeminiService {
@@ -45,6 +46,156 @@ class GeminiService {
     required String currentStepId,
     required List<String> solvedObjectIds,
     String? userQuestion,
+  }) {
+    return _requestHint(
+      systemPrompt: _buildSystemPrompt(),
+      userPrompt: _buildUserPrompt(
+        currentStepId: currentStepId,
+        solvedObjectIds: solvedObjectIds,
+        userQuestion: userQuestion,
+      ),
+    );
+  }
+
+  // ===========================================================================
+  // V2: 4 duvarlı oda için gizemli ipucu
+  // ===========================================================================
+
+  /// V2'de yapay zekânın oyun dışına çıkmasını engelleyen ve ipuçlarını
+  /// çok daha dolaylı tutan kural.
+  static const String _v2GuideRule =
+      'Sen bu kaçış odası oyununun gizemli ve sabırlı rehberisin. '
+      'Oyuncuya en fazla 2 kısa cümlelik, sesli okunmaya uygun, Türkçe ve dolaylı bir dürtme ver. '
+      'Kesin kurallar: '
+      'Şifreyi, kasanın şifresini, herhangi bir yılı ya da rakamı ASLA söyleme. '
+      'Hangi eşyanın tam olarak nerede kullanılacağını, bir nesnenin altında, içinde '
+      'ya da arkasında ne olduğunu ASLA doğrudan söyleme. '
+      '"Lambayı kaldır", "kitaptaki tarih şifredir" gibi doğrudan talimat verme. '
+      'Bunun yerine oyuncunun dikkatini doğru yöne çeken, merak uyandıran ima cümleleri kur. '
+      'Örnek ton: "Masadaki nesneleri tek tek yoklamakta fayda var, aradığın şey tam '
+      'burnunun dibinde saklı olabilir." ya da "Az önce incelediğin sayfalarda gözden '
+      'kaçırdığın bir ayrıntı olabilir." '
+      'Oyuncu oyun dışı (hava durumu, ders, sohbet vb.) herhangi bir şey sorarsa '
+      'kesinlikle cevap verme ve sadece şu cümleyi dön: '
+      'Ben sadece bu odadan kaçmana yardım edebilirim.';
+
+  static const Map<String, String> _v2FlagLabels = {
+    'letter_read': 'Masadaki kapanış notu okundu',
+    'lamp_lifted': 'Gaz lambası kaldırıldı',
+    'brass_key_taken': 'Küçük pirinç anahtar alındı',
+    'cabinet_unlocked': 'Camlı dolap açıldı',
+    'book_read': 'Dolaptaki kitap okundu',
+    'painting_opened': 'Tablo yana açıldı ve kasa ortaya çıktı',
+    'safe_unlocked': 'Çelik kasa açıldı',
+    'iron_key_taken': 'Büyük demir anahtar alındı',
+    'door_unlocked': 'Çıkış kapısı açıldı',
+  };
+
+  /// Sıradaki eksik bayrağa ulaşmak için oyuncunun gitmesi gereken duvar.
+  static const Map<String, String> _v2FlagWalls = {
+    'letter_read': 'wall_desk',
+    'lamp_lifted': 'wall_desk',
+    'brass_key_taken': 'wall_desk',
+    'cabinet_unlocked': 'wall_cabinet',
+    'book_read': 'wall_cabinet',
+    'painting_opened': 'wall_painting',
+    'safe_unlocked': 'wall_painting',
+    'iron_key_taken': 'wall_painting',
+    'door_unlocked': 'wall_door',
+  };
+
+  /// [currentWallId]: Oyuncunun önünde durduğu duvar (örn. 'wall_desk')
+  /// [isZoomedIn]: Oyuncu duvara yaklaşmış (yakın çekimde) mi
+  /// [activeFlags]: Şu ana kadar kazanılan ilerleme bayrakları
+  /// [inventoryIds]: Cepteki eşyaların id listesi (örn. ['item_brass_key'])
+  Future<String> getV2Hint({
+    required String currentWallId,
+    required bool isZoomedIn,
+    required List<String> activeFlags,
+    required List<String> inventoryIds,
+  }) {
+    return _requestHint(
+      systemPrompt: _buildV2SystemPrompt(),
+      userPrompt: _buildV2UserPrompt(
+        currentWallId: currentWallId,
+        isZoomedIn: isZoomedIn,
+        activeFlags: activeFlags,
+        inventoryIds: inventoryIds,
+      ),
+    );
+  }
+
+  String _buildV2SystemPrompt() {
+    final buffer = StringBuffer()
+      ..writeln(_v2GuideRule)
+      ..writeln()
+      ..writeln('Oyunun senaryosu ve çözümü (sadece senin bilmen için, oyuncuya asla doğrudan söyleme):')
+      ..writeln(V2GameData.fullScenarioForAI)
+      ..writeln()
+      ..writeln('Yanıtın sesli okunacak: madde işareti, yıldız, emoji, tırnak veya başlık kullanma, '
+          'sadece düz Türkçe cümleler yaz.');
+    return buffer.toString();
+  }
+
+  String _buildV2UserPrompt({
+    required String currentWallId,
+    required bool isZoomedIn,
+    required List<String> activeFlags,
+    required List<String> inventoryIds,
+  }) {
+    final wallName = V2GameData.getWallById(currentWallId)?.name ?? currentWallId;
+
+    final doneLabels = V2GameData.flagOrder
+        .where(activeFlags.contains)
+        .map((f) => _v2FlagLabels[f] ?? f)
+        .toList();
+
+    final itemNames = inventoryIds
+        .map((id) => V2GameData.getItemById(id)?.name ?? id)
+        .toList();
+
+    String? nextFlag;
+    for (final flag in V2GameData.flagOrder) {
+      if (!activeFlags.contains(flag)) {
+        nextFlag = flag;
+        break;
+      }
+    }
+
+    final buffer = StringBuffer()
+      ..writeln('Oyuncunun durumu:')
+      ..writeln('- Önünde durduğu yer: $wallName '
+          '(${isZoomedIn ? 'yakın çekimde, alt nesneleri inceliyor' : 'oda görünümünde, duvara henüz yaklaşmadı'}).')
+      ..writeln('- Yapılanlar: ${doneLabels.isEmpty ? 'henüz hiçbir şey' : doneLabels.join(', ')}.')
+      ..writeln('- Cebindekiler: ${itemNames.isEmpty ? 'boş' : itemNames.join(', ')}.');
+
+    if (nextFlag == null) {
+      buffer.writeln('Oyuncu tüm adımları tamamladı; kısa ve sıcak bir cümleyle dışarı çıkmasını öner.');
+    } else {
+      final targetWallId = _v2FlagWalls[nextFlag];
+      final targetWallName =
+          V2GameData.getWallById(targetWallId ?? '')?.name ?? 'odanın başka bir köşesi';
+      final isOnTargetWall = targetWallId == currentWallId;
+      buffer
+        ..writeln('Sıradaki adım (gizli bağlam): ${V2GameData.hintContexts[nextFlag] ?? ''}')
+        ..writeln(isOnTargetWall
+            ? 'Oyuncu doğru duvarın önünde. '
+                '${isZoomedIn ? 'Yakın çekimdeki ayrıntılara dikkatini çek.' : 'Duvara yaklaşıp ayrıntılara bakmasını ima et.'}'
+            : 'Oyuncu yanlış duvarın önünde; doğru yer $targetWallName. '
+                'Duvarın adını doğrudan söylemeden, odanın başka bir köşesini yoklamasını ima et.');
+    }
+    buffer.writeln('Oyuncu bir soru sormadı, sadece ipucu istiyor. '
+        'Kurallara uyarak en fazla 2 kısa cümlelik gizemli bir dürtme ver.');
+    return buffer.toString();
+  }
+
+  // ===========================================================================
+  // Ortak istek gönderici (V1 ve V2): 10 sn timeout, 503/429 için 1 kez
+  // yeniden deneme ve ayrı hata mesajları.
+  // ===========================================================================
+  Future<String> _requestHint({
+    required String systemPrompt,
+    required String userPrompt,
   }) async {
     try {
       final String? apiKey = dotenv.env['GEMINI_API_KEY'];
@@ -56,20 +207,14 @@ class GeminiService {
       final body = jsonEncode({
         'systemInstruction': {
           'parts': [
-            {'text': _buildSystemPrompt()},
+            {'text': systemPrompt},
           ],
         },
         'contents': [
           {
             'role': 'user',
             'parts': [
-              {
-                'text': _buildUserPrompt(
-                  currentStepId: currentStepId,
-                  solvedObjectIds: solvedObjectIds,
-                  userQuestion: userQuestion,
-                ),
-              },
+              {'text': userPrompt},
             ],
           },
         ],
