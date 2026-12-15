@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import '../data/game_data.dart';
+import '../data/v2_game_data.dart';
 import '../services/audio_service.dart';
 import 'game_screen.dart';
 
@@ -14,8 +14,7 @@ class _HomeScreenState extends State<HomeScreen>
     with SingleTickerProviderStateMixin {
   static const Color _antiqueGold = Color(0xFFD4AF37);
   static const Color _ivoryCream = Color(0xFFF3EAD8);
-  static const String _welcomeAnnouncement =
-      '${GameData.gameTitle}. Görme engelli moduna geçmek için ekrana uzun bas.';
+  static const String _welcomeAnnouncement = V2GameData.homeBlindPrompt;
 
   final AudioService _audioService = AudioService();
   late final AnimationController _fadeController;
@@ -58,7 +57,7 @@ class _HomeScreenState extends State<HomeScreen>
     setState(() {
       _isBlindMode = !_isBlindMode;
     });
-    _audioService.playEffect('tap.mp3');
+    _audioService.playEffect(V2GameData.sfxTap);
     if (_isBlindMode) {
       _audioService.speak(
         'Görme engelli modu açıldı. Oyuna başlamak için ekranın herhangi bir yerine dokun. '
@@ -73,7 +72,7 @@ class _HomeScreenState extends State<HomeScreen>
     if (_isNavigating) return;
     _isNavigating = true;
 
-    await _audioService.playEffect('tap.mp3');
+    await _audioService.playEffect(V2GameData.sfxTap);
     await _audioService.stopSpeaking();
     if (!mounted) return;
 
@@ -120,7 +119,7 @@ class _HomeScreenState extends State<HomeScreen>
           fit: StackFit.expand,
           children: [
             Image.asset(
-              'assets/images/room_bg.png',
+              V2GameData.homeBgPath,
               fit: BoxFit.cover,
               alignment: Alignment.center,
               errorBuilder: (context, error, stackTrace) {

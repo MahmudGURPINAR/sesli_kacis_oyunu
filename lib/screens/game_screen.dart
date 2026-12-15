@@ -1,11 +1,10 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
-import '../data/game_data.dart';
+import '../data/v2_game_data.dart';
 import '../services/audio_service.dart';
 import '../services/gemini_service.dart';
 import 'passcode_screen.dart';
 import 'v2_document_viewer.dart';
-import 'v2_temp_data.dart';
 import 'victory_screen.dart';
 
 class _RoomScrollBehavior extends MaterialScrollBehavior {
@@ -31,7 +30,7 @@ class GameScreen extends StatefulWidget {
 
 class _GameScreenState extends State<GameScreen> {
   static const int _initialPage = 4000;
-  static const bool _showHotspotGuides = true;
+  static const bool _showHotspotGuides = false;
   static const Color _antiqueGold = Color(0xFFD4AF37);
   static const Color _ivoryCream = Color(0xFFF3EAD8);
 
@@ -44,6 +43,8 @@ class _GameScreenState extends State<GameScreen> {
 
   late bool _isBlindMode;
   bool _isZoomedIn = false;
+  bool _isDoorOpening = false;
+  bool _imagesPrecached = false;
   int _currentPage = _initialPage;
   int _currentWallIndex = 0;
   int _blindHotspotIndex = 0;
@@ -52,14 +53,23 @@ class _GameScreenState extends State<GameScreen> {
   String? _visualHintBanner;
   String? _statusBannerText;
 
-  V2WallModel get _currentWall => V2TempData.walls[_currentWallIndex];
+  V2Wall get _currentWall => V2GameData.walls[_currentWallIndex];
 
-  List<V2HotspotModel> _currentActiveHotspots() =>
-      V2TempData.getActiveHotspots(_currentWall.id, _activeFlags);
+  List<V2Hotspot> _currentActiveHotspots() =>
+      V2GameData.getActiveHotspots(_currentWall.id, _activeFlags);
 
-  int _safeBlindHotspotIndex(List<V2HotspotModel> hotspots) {
+  int _safeBlindHotspotIndex(List<V2Hotspot> hotspots) {
     if (hotspots.isEmpty) return 0;
     return _blindHotspotIndex.clamp(0, hotspots.length - 1);
+  }
+
+  String _formatHotspotIntro(List<V2Hotspot> hotspots) {
+    final first = hotspots.first;
+    if (hotspots.length == 1) {
+      return 'Önünde ${first.name} var. ${first.blindDescription}';
+    }
+    return 'Önünde ${hotspots.length} öğe var. İlk öğe: ${first.name}. '
+        '${first.blindDescription}';
   }
 
   @override
@@ -70,11 +80,52 @@ class _GameScreenState extends State<GameScreen> {
     _initAudioAndSpeakIntro();
   }
 
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_imagesPrecached) {
+      _imagesPrecached = true;
+      _precacheV2Assets();
+    }
+  }
+
+  Future<void> _precacheV2Assets() async {
+    const List<String> assetPaths = [
+      V2GameData.wallDeskImage,
+      V2GameData.wallCabinetImage,
+      V2GameData.wallPaintingImage,
+      V2GameData.wallDoorImage,
+      V2GameData.deskCloseupImage,
+      V2GameData.deskLampLiftedImage,
+      V2GameData.deskLampEmptyImage,
+      V2GameData.cabinetClosedCloseupImage,
+      V2GameData.cabinetOpenCloseupImage,
+      V2GameData.paintingSafeClosedImage,
+      V2GameData.paintingSafeOpenImage,
+      V2GameData.paintingSafeEmptyImage,
+      V2GameData.doorCloseupImage,
+      V2GameData.paperLetterBgPath,
+      V2GameData.paperBookBgPath,
+      V2GameData.iconBrassKeyPath,
+      V2GameData.iconIronKeyPath,
+      V2GameData.victoryBgPath,
+    ];
+
+    for (final path in assetPaths) {
+      if (!mounted) return;
+      try {
+        await precacheImage(AssetImage(path), context);
+      } catch (_) {
+        // Görsel bulunamazsa sessizce geç; errorBuilder devreye girer.
+      }
+    }
+  }
+
   Future<void> _initAudioAndSpeakIntro() async {
     await _audioService.init();
     if (!mounted) return;
     await _audioService.speak(
-      _isBlindMode ? V2TempData.storyIntroBlind : V2TempData.storyIntroVisual,
+      _isBlindMode ? V2GameData.storyIntroBlind : V2GameData.storyIntroVisual,
     );
   }
 
@@ -86,38 +137,14 @@ class _GameScreenState extends State<GameScreen> {
     super.dispose();
   }
 
-  String _legacyStepIdForWall(String wallId) {
-    switch (wallId) {
-      case 'wall_desk':
-        return 'obj_1';
-      case 'wall_cabinet':
-        return 'obj_2';
-      case 'wall_painting':
-        return 'obj_3';
-      case 'wall_door':
-        return 'obj_4';
-      default:
-        return 'obj_1';
-    }
-  }
-
-  List<String> _legacySolvedIdsFromFlags() {
-    return [
-      if (_activeFlags.contains('brass_key_taken')) 'obj_1',
-      if (_activeFlags.contains('cabinet_unlocked')) 'obj_2',
-      if (_activeFlags.contains('iron_key_taken')) 'obj_3',
-      if (_activeFlags.contains('door_unlocked')) 'obj_4',
-    ];
-  }
-
   void _onVisualPageChanged(int page) {
-    final newIndex = page % V2TempData.walls.length;
+    final newIndex = page % V2GameData.walls.length;
     setState(() {
       _currentPage = page;
       _currentWallIndex = newIndex;
       _statusBannerText = null;
     });
-    _audioService.playEffect('tap.mp3');
+    _audioService.playEffect(V2GameData.sfxTap);
   }
 
   void _turnVisualWall(int delta) {
@@ -131,7 +158,7 @@ class _GameScreenState extends State<GameScreen> {
 
   void _enterZoom() {
     if (_isZoomedIn) return;
-    _audioService.playEffect('tap.mp3');
+    _audioService.playEffect(V2GameData.sfxTap);
     setState(() {
       _isZoomedIn = true;
       _visualHintBanner = null;
@@ -140,8 +167,8 @@ class _GameScreenState extends State<GameScreen> {
   }
 
   void _exitZoom() {
-    if (!_isZoomedIn) return;
-    _audioService.playEffect('tap.mp3');
+    if (!_isZoomedIn || _isDoorOpening) return;
+    _audioService.playEffect(V2GameData.sfxTap);
     setState(() {
       _isZoomedIn = false;
       _statusBannerText = null;
@@ -149,6 +176,7 @@ class _GameScreenState extends State<GameScreen> {
   }
 
   void _onCloseupVerticalDragEnd(DragEndDetails details) {
+    if (_isDoorOpening) return;
     final double velocity = details.primaryVelocity ?? 0;
     if (velocity > 300) {
       _exitZoom();
@@ -156,6 +184,7 @@ class _GameScreenState extends State<GameScreen> {
   }
 
   void _enterBlindModeFromHud() {
+    if (_isDoorOpening) return;
     final hotspots = _currentActiveHotspots();
     final bool keepZoom = _isZoomedIn && hotspots.isNotEmpty;
 
@@ -166,24 +195,22 @@ class _GameScreenState extends State<GameScreen> {
       _visualHintBanner = null;
       _statusBannerText = null;
     });
-    _audioService.playEffect('tap.mp3');
+    _audioService.playEffect(V2GameData.sfxTap);
     if (keepZoom) {
-      final first = hotspots.first;
       _audioService.speak(
         'Görme engelli modu açıldı. ${_currentWall.name} yakın incelemesindesin. '
-        'Önünde ${hotspots.length} öğe var. İlk öğe: ${first.name}. '
-        '${first.blindDescription}',
+        '${_formatHotspotIntro(hotspots)}',
       );
     } else {
       _audioService.speak(
         'Görme engelli modu açıldı. Şu an ${_currentWall.name} önündesin. '
-        '${V2TempData.getWallBlindDescription(_currentWall.id, _activeFlags)}',
+        '${V2GameData.getWallBlindDescription(_currentWall.id, _activeFlags)}',
       );
     }
   }
 
   void _exitBlindMode() {
-    _audioService.playEffect('tap.mp3');
+    _audioService.playEffect(V2GameData.sfxTap);
     _audioService.stopSpeaking();
     _pageController.dispose();
     _pageController = PageController(initialPage: _currentPage);
@@ -203,99 +230,96 @@ class _GameScreenState extends State<GameScreen> {
 
   // --- Hotspot Etkileşimleri (Standart Görsel Mod) ---
 
-  Future<void> _onHotspotTapped(V2HotspotModel hs) async {
+  Future<void> _onHotspotTapped(V2Hotspot hs) async {
+    if (_isDoorOpening) return;
     switch (hs.id) {
       case 'hs_letter':
         setState(() {
-          _activeFlags.add('letter_read');
+          _activeFlags.add(V2GameData.flagLetterRead);
           _statusBannerText = null;
           _visualHintBanner = null;
         });
-        _audioService.playEffect('tap.mp3');
+        _audioService.playEffect(V2GameData.sfxPaper);
         await V2DocumentViewer.show(
           context: context,
-          title: V2TempData.letterTitle,
-          body: V2TempData.letterBody,
-          bgImagePath: V2TempData.paperLetterBgPath,
+          title: V2GameData.letterTitle,
+          body: V2GameData.letterBody,
+          bgImagePath: V2GameData.paperLetterBgPath,
           isBook: false,
-          onCloseTap: () => _audioService.playEffect('tap.mp3'),
+          onCloseTap: () => _audioService.playEffect(V2GameData.sfxTap),
         );
         break;
 
       case 'hs_lamp':
-        if (!_activeFlags.contains('lamp_lifted')) {
+        if (!_activeFlags.contains(V2GameData.flagLampLifted)) {
           setState(() {
-            _activeFlags.add('lamp_lifted');
+            _activeFlags.add(V2GameData.flagLampLifted);
           });
-          _audioService.playEffect('success.mp3');
-          _showVisualStatus(
-            'Gaz lambasını kaldırdın. Altında küçük bir şey parlıyor!',
-          );
+          _audioService.playEffect(V2GameData.sfxLamp);
+          _showVisualStatus(V2GameData.fbLampLiftedVisual);
         } else {
-          _audioService.playEffect('tap.mp3');
-          _showVisualStatus('Sönmüş eski bir gaz lambası.');
+          _audioService.playEffect(V2GameData.sfxTap);
+          _showVisualStatus(V2GameData.fbLampAlreadyLifted);
         }
         break;
 
       case 'hs_brass_key':
         setState(() {
-          _activeFlags.add('brass_key_taken');
-          if (!_inventoryIds.contains('item_brass_key')) {
-            _inventoryIds.add('item_brass_key');
+          _activeFlags.add(V2GameData.flagBrassKeyTaken);
+          if (!_inventoryIds.contains(V2GameData.itemBrassKey)) {
+            _inventoryIds.add(V2GameData.itemBrassKey);
           }
         });
-        _audioService.playEffect('success.mp3');
-        _showVisualStatus('Küçük Pirinç Anahtar envantere eklendi.');
+        _audioService.playEffect(V2GameData.sfxPickup);
+        _showVisualStatus(V2GameData.fbBrassKeyTakenVisual);
         break;
 
       case 'hs_cabinet_lock':
-        if (_selectedItemId == 'item_brass_key') {
+        if (_selectedItemId == V2GameData.itemBrassKey) {
           setState(() {
-            _activeFlags.add('cabinet_unlocked');
-            _inventoryIds.remove('item_brass_key');
+            _activeFlags.add(V2GameData.flagCabinetUnlocked);
+            _inventoryIds.remove(V2GameData.itemBrassKey);
             _selectedItemId = null;
           });
-          _audioService.playEffect('success.mp3');
-          _showVisualStatus('Pirinç kilit açıldı! Dolap kapağı aralandı.');
+          _audioService.playEffect(V2GameData.sfxCabinetOpen);
+          _showVisualStatus(V2GameData.fbCabinetUnlockedVisual);
         } else if (_selectedItemId != null) {
-          _audioService.playEffect('error.mp3');
-          _showVisualStatus('Seçtiğin eşya bu kilide uymuyor.');
+          _audioService.playEffect(V2GameData.sfxLocked);
+          _showVisualStatus(V2GameData.fbWrongItemSmallLock);
         } else {
-          _audioService.playEffect('error.mp3');
+          _audioService.playEffect(V2GameData.sfxLocked);
           _showVisualStatus(
             _inventoryIds.isNotEmpty
-                ? 'Camlı dolap kilitli. Açmak için alttaki envanterden bir eşya seçip dene.'
-                : 'Camlı dolap kilitli. Zarif ve küçük bir anahtar gerekiyor.',
+                ? V2GameData.fbCabinetLockedVisualHint
+                : V2GameData.fbCabinetLocked,
           );
         }
         break;
 
       case 'hs_book':
         setState(() {
-          _activeFlags.add('book_read');
+          _activeFlags.add(V2GameData.flagBookRead);
           _statusBannerText = null;
           _visualHintBanner = null;
         });
-        _audioService.playEffect('tap.mp3');
+        _audioService.playEffect(V2GameData.sfxPaper);
         await V2DocumentViewer.show(
           context: context,
-          title: V2TempData.bookTitle,
-          body: V2TempData.bookBody,
-          bgImagePath: V2TempData.paperBookBgPath,
+          title: V2GameData.bookTitle,
+          body: V2GameData.bookBody,
+          bgImagePath: V2GameData.paperBookBgPath,
           isBook: true,
-          marginNote: V2TempData.bookMarginNote,
-          onCloseTap: () => _audioService.playEffect('tap.mp3'),
+          marginNote: V2GameData.bookMarginNote,
+          onCloseTap: () => _audioService.playEffect(V2GameData.sfxTap),
         );
         break;
 
       case 'hs_painting':
         setState(() {
-          _activeFlags.add('painting_opened');
+          _activeFlags.add(V2GameData.flagPaintingOpened);
         });
-        _audioService.playEffect('success.mp3');
-        _showVisualStatus(
-          'Tablo menteşesinden yana açıldı! Arkasında gizli bir çelik kasa var.',
-        );
+        _audioService.playEffect(V2GameData.sfxPaintingOpen);
+        _showVisualStatus(V2GameData.fbPaintingOpenedVisual);
         break;
 
       case 'hs_safe_dial':
@@ -304,33 +328,38 @@ class _GameScreenState extends State<GameScreen> {
 
       case 'hs_iron_key':
         setState(() {
-          _activeFlags.add('iron_key_taken');
-          if (!_inventoryIds.contains('item_iron_key')) {
-            _inventoryIds.add('item_iron_key');
+          _activeFlags.add(V2GameData.flagIronKeyTaken);
+          if (!_inventoryIds.contains(V2GameData.itemIronKey)) {
+            _inventoryIds.add(V2GameData.itemIronKey);
           }
         });
-        _audioService.playEffect('success.mp3');
-        _showVisualStatus('Büyük Demir Anahtar envantere eklendi.');
+        _audioService.playEffect(V2GameData.sfxPickup);
+        _showVisualStatus(V2GameData.fbIronKeyTakenVisual);
         break;
 
       case 'hs_door_lock':
-        if (_selectedItemId == 'item_iron_key') {
+        if (_selectedItemId == V2GameData.itemIronKey) {
           setState(() {
-            _activeFlags.add('door_unlocked');
-            _inventoryIds.remove('item_iron_key');
+            _activeFlags.add(V2GameData.flagDoorUnlocked);
+            _inventoryIds.remove(V2GameData.itemIronKey);
             _selectedItemId = null;
+            _isDoorOpening = true;
+            _statusBannerText = null;
+            _visualHintBanner = null;
           });
-          _audioService.playEffect('door_open.mp3');
-          await _openVictoryScreen();
+          _audioService.playEffect(V2GameData.sfxDoorOpen);
+          await Future<void>.delayed(const Duration(milliseconds: 1500));
+          if (!mounted) return;
+          await _openVictoryScreen(useFadeTransition: true);
         } else if (_selectedItemId != null) {
-          _audioService.playEffect('error.mp3');
-          _showVisualStatus('Seçtiğin eşya bu ağır kilide uymuyor.');
+          _audioService.playEffect(V2GameData.sfxLocked);
+          _showVisualStatus(V2GameData.fbWrongItemDoor);
         } else {
-          _audioService.playEffect('error.mp3');
+          _audioService.playEffect(V2GameData.sfxLocked);
           _showVisualStatus(
             _inventoryIds.isNotEmpty
-                ? 'Ağır meşe kapı kilitli. Açmak için alttaki envanterden bir eşya seçip dene.'
-                : 'Ağır meşe kapı kilitli. Büyük bir anahtar gerekiyor.',
+                ? V2GameData.fbDoorLockedVisualHint
+                : V2GameData.fbDoorLocked,
           );
         }
         break;
@@ -344,7 +373,7 @@ class _GameScreenState extends State<GameScreen> {
         builder: (_) => PasscodeScreen(
           audioService: _audioService,
           isBlindMode: _isBlindMode,
-          expectedPasscode: V2TempData.safePasscode,
+          expectedPasscode: V2GameData.safePasscode,
           objectName: 'Çelik Kasa',
         ),
       ),
@@ -354,37 +383,62 @@ class _GameScreenState extends State<GameScreen> {
 
     if (unlocked == true) {
       setState(() {
-        _activeFlags.add('safe_unlocked');
+        _activeFlags.add(V2GameData.flagSafeUnlocked);
         _blindHotspotIndex = 0;
       });
-      _audioService.playEffect('success.mp3');
+      _audioService.playEffect(V2GameData.sfxSafeOpen);
       if (_isBlindMode) {
         _audioService.speak(
-          'Çelik kasa açıldı. İçinde iri bir demir anahtar duruyor. '
-          'Almak için çift tıkla.',
+          '${V2GameData.fbSafeOpenedBlind} Almak için çift tıkla.',
         );
       } else {
-        _showVisualStatus('Kasa açıldı! İçinde iri bir demir anahtar duruyor.');
+        _showVisualStatus(V2GameData.fbSafeOpenedVisual);
       }
     } else if (_isBlindMode) {
-      _audioService.speak('Şifre ekranından çıkıldı. Çelik kasa önündesin.');
+      _audioService.speak(V2GameData.fbSafeExited);
     }
   }
 
-  Future<void> _openVictoryScreen() async {
-    final String? action = await Navigator.push<String>(
-      context,
-      MaterialPageRoute<String>(
-        builder: (_) => VictoryScreen(
-          audioService: _audioService,
-          isBlindMode: _isBlindMode,
-          victoryText: GameData.victoryMessage,
-          victoryImagePath: 'assets/images/victory_bg.png',
-        ),
-      ),
-    );
+  Future<void> _openVictoryScreen({bool useFadeTransition = false}) async {
+    final Route<String> route = useFadeTransition
+        ? PageRouteBuilder<String>(
+            transitionDuration: const Duration(milliseconds: 500),
+            reverseTransitionDuration: const Duration(milliseconds: 350),
+            pageBuilder: (context, animation, secondaryAnimation) {
+              return VictoryScreen(
+                audioService: _audioService,
+                isBlindMode: _isBlindMode,
+                victoryText: V2GameData.victoryText,
+                victoryImagePath: V2GameData.victoryBgPath,
+              );
+            },
+            transitionsBuilder:
+                (context, animation, secondaryAnimation, child) {
+                  return FadeTransition(
+                    opacity: CurvedAnimation(
+                      parent: animation,
+                      curve: Curves.easeInOut,
+                    ),
+                    child: child,
+                  );
+                },
+          )
+        : MaterialPageRoute<String>(
+            builder: (_) => VictoryScreen(
+              audioService: _audioService,
+              isBlindMode: _isBlindMode,
+              victoryText: V2GameData.victoryText,
+              victoryImagePath: V2GameData.victoryBgPath,
+            ),
+          );
+
+    final String? action = await Navigator.push<String>(context, route);
 
     if (!mounted) return;
+
+    setState(() {
+      _isDoorOpening = false;
+    });
 
     if (action == 'restart') {
       _resetGame();
@@ -399,6 +453,7 @@ class _GameScreenState extends State<GameScreen> {
       _inventoryIds.clear();
       _selectedItemId = null;
       _isZoomedIn = false;
+      _isDoorOpening = false;
       _blindHotspotIndex = 0;
       _hasHeardBlindZoomHint = false;
       _isHintLoading = false;
@@ -411,12 +466,13 @@ class _GameScreenState extends State<GameScreen> {
       _pageController.jumpToPage(_initialPage);
     }
     _audioService.speak(
-      _isBlindMode ? V2TempData.storyIntroBlind : V2TempData.storyIntroVisual,
+      _isBlindMode ? V2GameData.storyIntroBlind : V2GameData.storyIntroVisual,
     );
   }
 
-  void _onInventorySlotTap(V2ItemModel item) {
-    _audioService.playEffect('tap.mp3');
+  void _onInventorySlotTap(V2Item item) {
+    if (_isDoorOpening) return;
+    _audioService.playEffect(V2GameData.sfxTap);
     setState(() {
       _selectedItemId = _selectedItemId == item.id ? null : item.id;
     });
@@ -439,10 +495,10 @@ class _GameScreenState extends State<GameScreen> {
           _isZoomedIn = false;
           _blindHotspotIndex = 0;
         });
-        _audioService.playEffect('tap.mp3');
+        _audioService.playEffect(V2GameData.sfxTap);
         _audioService.speak('Odaya döndün. ${_currentWall.name} önündesin.');
       } else {
-        _audioService.playEffect('tap.mp3');
+        _audioService.playEffect(V2GameData.sfxTap);
         _audioService.speak(
           'Zaten oda görünümündesin. İncelemek için çift tıkla, '
           'cebindeki eşyalar için yukarı kaydır.',
@@ -452,9 +508,9 @@ class _GameScreenState extends State<GameScreen> {
   }
 
   void _cycleBlindInventory() {
-    _audioService.playEffect('tap.mp3');
+    _audioService.playEffect(V2GameData.sfxTap);
     if (_inventoryIds.isEmpty) {
-      _audioService.speak('Cebin şu an boş.');
+      _audioService.speak(V2GameData.fbPocketEmpty);
       return;
     }
 
@@ -468,7 +524,7 @@ class _GameScreenState extends State<GameScreen> {
       _selectedItemId = nextId;
     });
 
-    final V2ItemModel? item = V2TempData.getItemById(nextId);
+    final V2Item? item = V2GameData.getItemById(nextId);
     final String itemName = item?.name ?? nextId;
     final String extraPrompt = _inventoryIds.length > 1
         ? ' Diğer eşya için tekrar yukarı kaydır.'
@@ -485,32 +541,32 @@ class _GameScreenState extends State<GameScreen> {
     if (_isZoomedIn) {
       final hotspots = _currentActiveHotspots();
       _audioService.stopSpeaking();
-      _audioService.playEffect('tap.mp3');
+      _audioService.playEffect(V2GameData.sfxTap);
       if (hotspots.isEmpty) return;
 
       final int currentSafe = _safeBlindHotspotIndex(hotspots);
       setState(() {
-        _blindHotspotIndex = (currentSafe + delta + hotspots.length) %
-            hotspots.length;
+        _blindHotspotIndex =
+            (currentSafe + delta + hotspots.length) % hotspots.length;
       });
       return;
     }
 
-    final wallCount = V2TempData.walls.length;
+    final wallCount = V2GameData.walls.length;
     setState(() {
       _currentPage += delta;
       _currentWallIndex = (_currentWallIndex + delta + wallCount) % wallCount;
     });
     _audioService.stopSpeaking();
-    _audioService.playEffect('tap.mp3');
+    _audioService.playEffect(V2GameData.sfxTap);
   }
 
   void _onBlindSingleTap() {
-    _audioService.playEffect('tap.mp3');
+    _audioService.playEffect(V2GameData.sfxTap);
     if (_isZoomedIn) {
       final hotspots = _currentActiveHotspots();
       if (hotspots.isEmpty) {
-        _audioService.speak('Bu duvarda inceleyecek başka bir şey kalmadı.');
+        _audioService.speak(V2GameData.fbNothingLeft);
         return;
       }
       final int safeIdx = _safeBlindHotspotIndex(hotspots);
@@ -524,7 +580,7 @@ class _GameScreenState extends State<GameScreen> {
 
     _audioService.speak(
       '${_currentWall.name}. '
-      '${V2TempData.getWallBlindDescription(_currentWall.id, _activeFlags)}',
+      '${V2GameData.getWallBlindDescription(_currentWall.id, _activeFlags)}',
     );
   }
 
@@ -533,8 +589,8 @@ class _GameScreenState extends State<GameScreen> {
 
     if (!_isZoomedIn) {
       if (hotspots.isEmpty) {
-        _audioService.playEffect('tap.mp3');
-        _audioService.speak('Bu duvarda inceleyecek başka bir şey kalmadı.');
+        _audioService.playEffect(V2GameData.sfxTap);
+        _audioService.speak(V2GameData.fbNothingLeft);
         return;
       }
 
@@ -544,23 +600,22 @@ class _GameScreenState extends State<GameScreen> {
         _blindHotspotIndex = 0;
         _hasHeardBlindZoomHint = true;
       });
-      _audioService.playEffect('tap.mp3');
+      _audioService.playEffect(V2GameData.sfxTap);
 
-      final first = hotspots.first;
       final String hintSuffix = showFirstTimeHint
           ? ' Öğeler arasında sağa sola kaydır, etkileşim için çift tıkla, '
                 'odaya dönmek için aşağı kaydır.'
           : '';
       _audioService.speak(
-        '${_currentWall.name} yakından inceleniyor. Önünde ${hotspots.length} öğe var. '
-        'İlk öğe: ${first.name}. ${first.blindDescription}$hintSuffix',
+        '${_currentWall.name} yakından inceleniyor. '
+        '${_formatHotspotIntro(hotspots)}$hintSuffix',
       );
       return;
     }
 
     if (hotspots.isEmpty) {
-      _audioService.playEffect('tap.mp3');
-      _audioService.speak('Bu duvarda inceleyecek başka bir şey kalmadı.');
+      _audioService.playEffect(V2GameData.sfxTap);
+      _audioService.speak(V2GameData.fbNothingLeft);
       return;
     }
 
@@ -571,105 +626,86 @@ class _GameScreenState extends State<GameScreen> {
     await _onBlindHotspotInteract(hotspots[safeIdx]);
   }
 
-  Future<void> _onBlindHotspotInteract(V2HotspotModel hs) async {
+  Future<void> _onBlindHotspotInteract(V2Hotspot hs) async {
     switch (hs.id) {
       case 'hs_letter':
         setState(() {
-          _activeFlags.add('letter_read');
+          _activeFlags.add(V2GameData.flagLetterRead);
         });
-        _audioService.playEffect('tap.mp3');
+        _audioService.playEffect(V2GameData.sfxPaper);
         _audioService.speak(
-          '${V2TempData.letterTitle}. ${V2TempData.letterBody}',
+          '${V2GameData.letterTitle}. ${V2GameData.letterBodyBlind}',
         );
         break;
 
       case 'hs_lamp':
-        if (!_activeFlags.contains('lamp_lifted')) {
+        if (!_activeFlags.contains(V2GameData.flagLampLifted)) {
           setState(() {
-            _activeFlags.add('lamp_lifted');
+            _activeFlags.add(V2GameData.flagLampLifted);
           });
-          _audioService.playEffect('success.mp3');
-          _audioService.speak(
-            'Gaz lambasını kaldırdın. Altında küçük bir şey parlıyor. '
-            'Sağa veya sola kaydırıp yeni öğeyi bulabilirsin.',
-          );
+          _audioService.playEffect(V2GameData.sfxLamp);
+          _audioService.speak(V2GameData.fbLampLiftedBlind);
         } else {
-          _audioService.playEffect('tap.mp3');
-          _audioService.speak(
-            'Sönmüş eski bir gaz lambası, zaten kenara çekilmiş.',
-          );
+          _audioService.playEffect(V2GameData.sfxTap);
+          _audioService.speak(V2GameData.fbLampAlreadyLifted);
         }
         break;
 
       case 'hs_brass_key':
         setState(() {
-          _activeFlags.add('brass_key_taken');
-          if (!_inventoryIds.contains('item_brass_key')) {
-            _inventoryIds.add('item_brass_key');
+          _activeFlags.add(V2GameData.flagBrassKeyTaken);
+          if (!_inventoryIds.contains(V2GameData.itemBrassKey)) {
+            _inventoryIds.add(V2GameData.itemBrassKey);
           }
           final updated = _currentActiveHotspots();
           _blindHotspotIndex = _safeBlindHotspotIndex(updated);
         });
-        _audioService.playEffect('success.mp3');
-        _audioService.speak(
-          'Küçük Pirinç Anahtar cebine eklendi. '
-          'Cebindeki eşyaları seçmek için yukarı kaydırabilirsin.',
-        );
+        _audioService.playEffect(V2GameData.sfxPickup);
+        _audioService.speak(V2GameData.fbBrassKeyTakenBlind);
         break;
 
       case 'hs_cabinet_lock':
-        if (_selectedItemId == 'item_brass_key') {
+        if (_selectedItemId == V2GameData.itemBrassKey) {
           setState(() {
-            _activeFlags.add('cabinet_unlocked');
-            _inventoryIds.remove('item_brass_key');
+            _activeFlags.add(V2GameData.flagCabinetUnlocked);
+            _inventoryIds.remove(V2GameData.itemBrassKey);
             _selectedItemId = null;
             _blindHotspotIndex = 0;
           });
-          _audioService.playEffect('success.mp3');
-          _audioService.speak(
-            'Pirinç kilit açıldı ve dolap kapağı aralandı. '
-            'İçeride eski deri ciltli bir kitap duruyor. İncelemek için çift tıkla.',
-          );
+          _audioService.playEffect(V2GameData.sfxCabinetOpen);
+          _audioService.speak(V2GameData.fbCabinetUnlockedBlind);
         } else if (_selectedItemId != null) {
-          _audioService.playEffect('error.mp3');
+          _audioService.playEffect(V2GameData.sfxLocked);
           _audioService.speak(
-            'Elindeki eşya bu kilide uymuyor. '
+            '${V2GameData.fbWrongItemSmallLock} '
             'Başka eşya seçmek için yukarı kaydırabilirsin.',
           );
         } else if (_inventoryIds.isNotEmpty) {
-          _audioService.playEffect('error.mp3');
-          _audioService.speak(
-            'Camlı dolap kilitli. Elini cebine attın. '
-            'Cebindeki eşyayı seçmek için yukarı kaydırıp tekrar çift tıkla.',
-          );
+          _audioService.playEffect(V2GameData.sfxLocked);
+          _audioService.speak(V2GameData.fbCabinetLockedBlindHint);
         } else {
-          _audioService.playEffect('error.mp3');
-          _audioService.speak(
-            'Camlı dolap kilitli. Zarif ve küçük bir anahtar gerekiyor.',
-          );
+          _audioService.playEffect(V2GameData.sfxLocked);
+          _audioService.speak(V2GameData.fbCabinetLocked);
         }
         break;
 
       case 'hs_book':
         setState(() {
-          _activeFlags.add('book_read');
+          _activeFlags.add(V2GameData.flagBookRead);
         });
-        _audioService.playEffect('tap.mp3');
+        _audioService.playEffect(V2GameData.sfxPaper);
         _audioService.speak(
-          '${V2TempData.bookTitle}. ${V2TempData.bookBodyBlind}',
+          '${V2GameData.bookTitle}. ${V2GameData.bookBodyBlind}',
         );
         break;
 
       case 'hs_painting':
         setState(() {
-          _activeFlags.add('painting_opened');
+          _activeFlags.add(V2GameData.flagPaintingOpened);
           _blindHotspotIndex = 0;
         });
-        _audioService.playEffect('success.mp3');
-        _audioService.speak(
-          'Tablo menteşesinden yana açıldı. Arkasında gizli bir çelik kasa var. '
-          'Şifreyi girmek için çift tıkla.',
-        );
+        _audioService.playEffect(V2GameData.sfxPaintingOpen);
+        _audioService.speak(V2GameData.fbPaintingOpenedBlind);
         break;
 
       case 'hs_safe_dial':
@@ -678,69 +714,63 @@ class _GameScreenState extends State<GameScreen> {
 
       case 'hs_iron_key':
         setState(() {
-          _activeFlags.add('iron_key_taken');
-          if (!_inventoryIds.contains('item_iron_key')) {
-            _inventoryIds.add('item_iron_key');
+          _activeFlags.add(V2GameData.flagIronKeyTaken);
+          if (!_inventoryIds.contains(V2GameData.itemIronKey)) {
+            _inventoryIds.add(V2GameData.itemIronKey);
           }
           _isZoomedIn = false;
           _blindHotspotIndex = 0;
         });
-        _audioService.playEffect('success.mp3');
-        _audioService.speak(
-          'Büyük Demir Anahtar cebine eklendi. '
-          'Kasada başka bir şey kalmadı, oda görünümüne döndün.',
-        );
+        _audioService.playEffect(V2GameData.sfxPickup);
+        _audioService.speak(V2GameData.fbIronKeyTakenBlind);
         break;
 
       case 'hs_door_lock':
-        if (_selectedItemId == 'item_iron_key') {
+        if (_selectedItemId == V2GameData.itemIronKey) {
           setState(() {
-            _activeFlags.add('door_unlocked');
-            _inventoryIds.remove('item_iron_key');
+            _activeFlags.add(V2GameData.flagDoorUnlocked);
+            _inventoryIds.remove(V2GameData.itemIronKey);
             _selectedItemId = null;
           });
-          _audioService.playEffect('door_open.mp3');
+          _audioService.playEffect(V2GameData.sfxDoorOpen);
           await _openVictoryScreen();
         } else if (_selectedItemId != null) {
-          _audioService.playEffect('error.mp3');
-          _audioService.speak('Elindeki eşya bu ağır kilide uymuyor.');
+          _audioService.playEffect(V2GameData.sfxLocked);
+          _audioService.speak(V2GameData.fbWrongItemDoor);
         } else if (_inventoryIds.isNotEmpty) {
-          _audioService.playEffect('error.mp3');
-          _audioService.speak(
-            'Ağır meşe kapı kilitli. Elini cebine attın. '
-            'Cebindeki eşyayı seçmek için yukarı kaydırıp tekrar çift tıkla.',
-          );
+          _audioService.playEffect(V2GameData.sfxLocked);
+          _audioService.speak(V2GameData.fbDoorLockedBlindHint);
         } else {
-          _audioService.playEffect('error.mp3');
-          _audioService.speak(
-            'Ağır meşe kapı kilitli. Büyük bir anahtar gerekiyor.',
-          );
+          _audioService.playEffect(V2GameData.sfxLocked);
+          _audioService.speak(V2GameData.fbDoorLocked);
         }
         break;
     }
   }
 
-  // --- Gemini AI İpucu ---
+  // --- Gemini V2 İpucu ---
 
   Future<void> _requestHint() async {
-    if (_isHintLoading) return;
+    if (_isHintLoading || _isDoorOpening) return;
 
     setState(() {
       _isHintLoading = true;
       if (!_isBlindMode) {
         _statusBannerText = null;
-        _visualHintBanner = 'İpucu hazırlanıyor...';
+        _visualHintBanner = V2GameData.fbHintLoading;
       }
     });
-    _audioService.playEffect('tap.mp3');
+    _audioService.playEffect(V2GameData.sfxTap);
     if (_isBlindMode) {
-      _audioService.speak('İpucu hazırlanıyor, lütfen bekle.');
+      _audioService.speak(V2GameData.fbHintLoading);
     }
 
     try {
-      final hint = await _geminiService.getHint(
-        currentStepId: _legacyStepIdForWall(_currentWall.id),
-        solvedObjectIds: _legacySolvedIdsFromFlags(),
+      final hint = await _geminiService.getV2Hint(
+        currentWallId: _currentWall.id,
+        isZoomedIn: _isZoomedIn,
+        activeFlags: _activeFlags.toList(),
+        inventoryIds: List<String>.from(_inventoryIds),
       );
       if (!mounted) return;
       if (_isBlindMode) {
@@ -769,13 +799,13 @@ class _GameScreenState extends State<GameScreen> {
 
   IconData _iconForWall(String wallId) {
     switch (wallId) {
-      case 'wall_desk':
+      case V2GameData.wallDesk:
         return Icons.table_restaurant;
-      case 'wall_cabinet':
+      case V2GameData.wallCabinet:
         return Icons.menu_book;
-      case 'wall_painting':
+      case V2GameData.wallPainting:
         return Icons.image_outlined;
-      case 'wall_door':
+      case V2GameData.wallDoor:
         return Icons.door_front_door_outlined;
       default:
         return Icons.explore_outlined;
@@ -808,15 +838,15 @@ class _GameScreenState extends State<GameScreen> {
                           : null,
                       onPageChanged: _onVisualPageChanged,
                       itemBuilder: (context, pageIndex) {
-                        final wallIndex = pageIndex % V2TempData.walls.length;
-                        final wall = V2TempData.walls[wallIndex];
+                        final wallIndex = pageIndex % V2GameData.walls.length;
+                        final wall = V2GameData.walls[wallIndex];
                         return _buildAnimatedWallPage(pageIndex, wall);
                       },
                     ),
                   ),
                 ),
                 AnimatedSwitcher(
-                  duration: const Duration(milliseconds: 280),
+                  duration: const Duration(milliseconds: 300),
                   switchInCurve: Curves.easeOutCubic,
                   switchOutCurve: Curves.easeInCubic,
                   transitionBuilder: (child, animation) {
@@ -824,7 +854,7 @@ class _GameScreenState extends State<GameScreen> {
                       opacity: animation,
                       child: ScaleTransition(
                         scale: Tween<double>(
-                          begin: 0.92,
+                          begin: 0.96,
                           end: 1.0,
                         ).animate(animation),
                         child: child,
@@ -835,10 +865,12 @@ class _GameScreenState extends State<GameScreen> {
                       ? _buildCloseupScene(_currentWall)
                       : const SizedBox.shrink(key: ValueKey('room_mode')),
                 ),
-                if (!_isZoomedIn) _buildEdgeTurnArrow(isLeft: true),
-                if (!_isZoomedIn) _buildEdgeTurnArrow(isLeft: false),
-                _buildTopHud(),
-                _buildBottomOverlayStack(),
+                if (!_isZoomedIn && !_isDoorOpening)
+                  _buildEdgeTurnArrow(isLeft: true),
+                if (!_isZoomedIn && !_isDoorOpening)
+                  _buildEdgeTurnArrow(isLeft: false),
+                if (!_isDoorOpening) _buildTopHud(),
+                if (!_isDoorOpening) _buildBottomOverlayStack(),
               ],
             ),
           ),
@@ -884,7 +916,7 @@ class _GameScreenState extends State<GameScreen> {
     );
   }
 
-  Widget _buildAnimatedWallPage(int pageIndex, V2WallModel wall) {
+  Widget _buildAnimatedWallPage(int pageIndex, V2Wall wall) {
     return AnimatedBuilder(
       animation: _pageController,
       builder: (context, child) {
@@ -931,14 +963,15 @@ class _GameScreenState extends State<GameScreen> {
     );
   }
 
-  Widget _buildWallScene(V2WallModel wall) {
+  Widget _buildWallScene(V2Wall wall) {
     return Stack(
       fit: StackFit.expand,
       children: [
         Image.asset(
-          wall.v2ImagePath,
+          wall.wallImagePath,
           fit: BoxFit.cover,
           alignment: Alignment.center,
+          gaplessPlayback: true,
           errorBuilder: (context, error, stackTrace) {
             return _buildFallbackWallPreview(wall);
           },
@@ -981,16 +1014,15 @@ class _GameScreenState extends State<GameScreen> {
     );
   }
 
-  Widget _buildCloseupScene(V2WallModel wall) {
-    final String closeupPath = V2TempData.getCloseupImagePath(
+  Widget _buildCloseupScene(V2Wall wall) {
+    final String displayedImagePath = _isDoorOpening
+        ? V2GameData.victoryBgPath
+        : V2GameData.getCloseupImagePath(wall.id, _activeFlags);
+    final String stateLabel = V2GameData.getCloseupStateLabel(
       wall.id,
       _activeFlags,
     );
-    final String stateLabel = V2TempData.getCloseupStateLabel(
-      wall.id,
-      _activeFlags,
-    );
-    final List<V2HotspotModel> hotspots = V2TempData.getActiveHotspots(
+    final List<V2Hotspot> hotspots = V2GameData.getActiveHotspots(
       wall.id,
       _activeFlags,
     );
@@ -999,7 +1031,7 @@ class _GameScreenState extends State<GameScreen> {
       key: ValueKey('closeup_${wall.id}'),
       child: GestureDetector(
         behavior: HitTestBehavior.translucent,
-        onVerticalDragEnd: _onCloseupVerticalDragEnd,
+        onVerticalDragEnd: _isDoorOpening ? null : _onCloseupVerticalDragEnd,
         child: LayoutBuilder(
           builder: (context, constraints) {
             final double w = constraints.maxWidth;
@@ -1008,13 +1040,45 @@ class _GameScreenState extends State<GameScreen> {
             return Stack(
               fit: StackFit.expand,
               children: [
-                Image.asset(
-                  closeupPath,
-                  fit: BoxFit.cover,
-                  alignment: Alignment.center,
-                  errorBuilder: (context, error, stackTrace) {
-                    return _buildFallbackCloseupPreview(wall, stateLabel);
-                  },
+                AnimatedScale(
+                  scale: _isDoorOpening ? 1.07 : 1.0,
+                  duration: const Duration(milliseconds: 1300),
+                  curve: Curves.easeInOut,
+                  child: AnimatedSwitcher(
+                    duration: Duration(
+                      milliseconds: _isDoorOpening ? 700 : 350,
+                    ),
+                    switchInCurve: Curves.easeOut,
+                    switchOutCurve: Curves.easeIn,
+                    layoutBuilder: (currentChild, previousChildren) {
+                      return Stack(
+                        fit: StackFit.expand,
+                        alignment: Alignment.center,
+                        children: [
+                          ...previousChildren,
+                          if (currentChild != null) currentChild,
+                        ],
+                      );
+                    },
+                    transitionBuilder: (child, animation) {
+                      if (child.key == ValueKey<String>(displayedImagePath)) {
+                        return FadeTransition(opacity: animation, child: child);
+                      }
+                      return child;
+                    },
+                    child: SizedBox.expand(
+                      key: ValueKey<String>(displayedImagePath),
+                      child: Image.asset(
+                        displayedImagePath,
+                        fit: BoxFit.cover,
+                        alignment: Alignment.center,
+                        gaplessPlayback: true,
+                        errorBuilder: (context, error, stackTrace) {
+                          return _buildFallbackCloseupPreview(wall, stateLabel);
+                        },
+                      ),
+                    ),
+                  ),
                 ),
                 const IgnorePointer(
                   child: DecoratedBox(
@@ -1033,20 +1097,21 @@ class _GameScreenState extends State<GameScreen> {
                     ),
                   ),
                 ),
-                for (final hs in hotspots)
-                  Positioned(
-                    left: w * hs.x,
-                    top: h * hs.y,
-                    width: w * hs.width,
-                    height: h * hs.height,
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: () => _onHotspotTapped(hs),
-                      child: _showHotspotGuides
-                          ? _buildHotspotGuide(hs)
-                          : const SizedBox.expand(),
+                if (!_isDoorOpening)
+                  for (final hs in hotspots)
+                    Positioned(
+                      left: w * hs.x,
+                      top: h * hs.y,
+                      width: w * hs.width,
+                      height: h * hs.height,
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () => _onHotspotTapped(hs),
+                        child: _showHotspotGuides
+                            ? _buildHotspotGuide(hs)
+                            : const SizedBox.expand(),
+                      ),
                     ),
-                  ),
               ],
             );
           },
@@ -1055,7 +1120,7 @@ class _GameScreenState extends State<GameScreen> {
     );
   }
 
-  Widget _buildFallbackCloseupPreview(V2WallModel wall, String stateLabel) {
+  Widget _buildFallbackCloseupPreview(V2Wall wall, String stateLabel) {
     return Stack(
       fit: StackFit.expand,
       children: [
@@ -1097,7 +1162,7 @@ class _GameScreenState extends State<GameScreen> {
     );
   }
 
-  Widget _buildHotspotGuide(V2HotspotModel hs) {
+  Widget _buildHotspotGuide(V2Hotspot hs) {
     return Container(
       decoration: BoxDecoration(
         color: const Color.fromARGB(48, 212, 175, 55),
@@ -1130,14 +1195,15 @@ class _GameScreenState extends State<GameScreen> {
     );
   }
 
-  Widget _buildFallbackWallPreview(V2WallModel wall) {
+  Widget _buildFallbackWallPreview(V2Wall wall) {
     return Stack(
       fit: StackFit.expand,
       children: [
         Image.asset(
-          'assets/images/room_bg.png',
+          V2GameData.homeBgPath,
           fit: BoxFit.cover,
           alignment: Alignment.center,
+          gaplessPlayback: true,
           errorBuilder: (context, error, stackTrace) {
             return const ColoredBox(color: Color(0xFF14121C));
           },
@@ -1169,6 +1235,7 @@ class _GameScreenState extends State<GameScreen> {
                     wall.fallbackImagePath,
                     fit: BoxFit.cover,
                     alignment: Alignment.center,
+                    gaplessPlayback: true,
                     errorBuilder: (context, error, stackTrace) {
                       return DecoratedBox(
                         decoration: const BoxDecoration(
@@ -1273,7 +1340,7 @@ class _GameScreenState extends State<GameScreen> {
                       if (!_isZoomedIn)
                         Row(
                           mainAxisAlignment: MainAxisAlignment.center,
-                          children: List.generate(V2TempData.walls.length, (
+                          children: List.generate(V2GameData.walls.length, (
                             index,
                           ) {
                             final bool isActive = index == _currentWallIndex;
@@ -1370,9 +1437,9 @@ class _GameScreenState extends State<GameScreen> {
   }
 
   Widget _buildBottomOverlayStack() {
-    final V2ItemModel? selectedItem = _selectedItemId == null
+    final V2Item? selectedItem = _selectedItemId == null
         ? null
-        : V2TempData.getItemById(_selectedItemId!);
+        : V2GameData.getItemById(_selectedItemId!);
 
     return Positioned(
       left: 0,
@@ -1447,8 +1514,8 @@ class _GameScreenState extends State<GameScreen> {
           child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: List.generate(4, (slotIndex) {
-              final V2ItemModel? item = slotIndex < _inventoryIds.length
-                  ? V2TempData.getItemById(_inventoryIds[slotIndex])
+              final V2Item? item = slotIndex < _inventoryIds.length
+                  ? V2GameData.getItemById(_inventoryIds[slotIndex])
                   : null;
               return Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 6.0),
@@ -1461,7 +1528,7 @@ class _GameScreenState extends State<GameScreen> {
     );
   }
 
-  Widget _buildInventorySlot(V2ItemModel? item) {
+  Widget _buildInventorySlot(V2Item? item) {
     final bool isSelected = item != null && _selectedItemId == item.id;
 
     return GestureDetector(
@@ -1494,22 +1561,31 @@ class _GameScreenState extends State<GameScreen> {
                 ]
               : null,
         ),
-        padding: const EdgeInsets.all(7),
         child: item == null
             ? null
             : Tooltip(
                 message: item.name,
-                child: Image.asset(
-                  item.iconPath,
-                  fit: BoxFit.contain,
-                  errorBuilder: (context, error, stackTrace) {
-                    final bool isBrass = item.id == 'item_brass_key';
-                    return Icon(
-                      isBrass ? Icons.vpn_key_outlined : Icons.key,
-                      size: 26,
-                      color: isBrass ? _antiqueGold : const Color(0xFFC4CCD4),
-                    );
-                  },
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(10),
+                  child: Image.asset(
+                    item.iconPath,
+                    fit: BoxFit.cover,
+                    width: double.infinity,
+                    height: double.infinity,
+                    gaplessPlayback: true,
+                    errorBuilder: (context, error, stackTrace) {
+                      final bool isBrass = item.id == V2GameData.itemBrassKey;
+                      return Center(
+                        child: Icon(
+                          isBrass ? Icons.vpn_key_outlined : Icons.key,
+                          size: 26,
+                          color: isBrass
+                              ? _antiqueGold
+                              : const Color(0xFFC4CCD4),
+                        ),
+                      );
+                    },
+                  ),
                 ),
               ),
       ),

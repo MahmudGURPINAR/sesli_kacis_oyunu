@@ -3,8 +3,8 @@ import 'package:flutter/material.dart';
 class V2DocumentViewer extends StatelessWidget {
   static const Color _antiqueGold = Color(0xFFD4AF37);
   static const Color _ivoryCream = Color(0xFFF3EAD8);
-  static const Color _inkColor = Color(0xFF2B1D12);
-  static const Color _pencilColor = Color(0xFF4F4840);
+  static const Color _inkColor = Color(0xFF23160C);
+  static const Color _pencilColor = Color(0xFF473F37);
 
   final String title;
   final String body;
@@ -103,180 +103,232 @@ class V2DocumentViewer extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Flexible(
-                    child: Container(
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(14),
-                        border: Border.all(
-                          color: const Color.fromARGB(170, 123, 91, 56),
-                          width: 1.4,
-                        ),
-                        boxShadow: const [
-                          BoxShadow(
-                            color: Color.fromARGB(210, 0, 0, 0),
-                            blurRadius: 28,
-                            offset: Offset(0, 12),
-                          ),
-                        ],
-                      ),
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(12.6),
-                        child: Stack(
-                          children: [
-                            Positioned.fill(
-                              child: Image.asset(
-                                bgImagePath,
-                                fit: BoxFit.cover,
-                                alignment: Alignment.center,
-                                errorBuilder: (context, error, stackTrace) {
-                                  return _buildParchmentFallback();
-                                },
+                    child: LayoutBuilder(
+                      builder: (context, constraints) {
+                        final double cardWidth = constraints.maxWidth;
+                        final double maxAvailHeight =
+                            constraints.maxHeight.isFinite
+                            ? constraints.maxHeight
+                            : cardWidth * 1.48;
+                        final double cardHeight =
+                            maxAvailHeight < cardWidth * 1.48
+                            ? maxAvailHeight
+                            : cardWidth * 1.48;
+
+                        final EdgeInsets contentPadding = isBook
+                            ? EdgeInsets.fromLTRB(
+                                cardWidth * 0.14,
+                                cardHeight * 0.07,
+                                cardWidth * 0.17,
+                                cardHeight * 0.08,
+                              )
+                            : EdgeInsets.fromLTRB(
+                                cardWidth * 0.21,
+                                cardHeight * 0.08,
+                                cardWidth * 0.20,
+                                cardHeight * 0.08,
+                              );
+
+                        return SizedBox(
+                          width: cardWidth,
+                          height: cardHeight,
+                          child: Container(
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(
+                                color: const Color.fromARGB(170, 123, 91, 56),
+                                width: 1.4,
                               ),
-                            ),
-                            const Positioned.fill(
-                              child: IgnorePointer(
-                                child: ColoredBox(
-                                  color: Color.fromARGB(26, 245, 232, 200),
+                              boxShadow: const [
+                                BoxShadow(
+                                  color: Color.fromARGB(210, 0, 0, 0),
+                                  blurRadius: 28,
+                                  offset: Offset(0, 12),
                                 ),
-                              ),
+                              ],
                             ),
-                            SingleChildScrollView(
-                              padding: EdgeInsets.fromLTRB(
-                                isBook ? 34.0 : 26.0,
-                                50.0,
-                                26.0,
-                                30.0,
-                              ),
-                              child: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(12.6),
+                              child: Stack(
+                                fit: StackFit.expand,
                                 children: [
-                                  Icon(
-                                    isBook
-                                        ? Icons.menu_book_outlined
-                                        : Icons.history_edu_outlined,
-                                    size: 26,
-                                    color: const Color.fromARGB(
-                                      170,
-                                      74,
-                                      48,
-                                      26,
+                                  Positioned.fill(
+                                    child: Image.asset(
+                                      bgImagePath,
+                                      fit: BoxFit.cover,
+                                      alignment: Alignment.center,
+                                      gaplessPlayback: true,
+                                      errorBuilder:
+                                          (context, error, stackTrace) {
+                                            return _buildParchmentFallback();
+                                          },
                                     ),
                                   ),
-                                  const SizedBox(height: 10),
-                                  Text(
-                                    title,
-                                    textAlign: TextAlign.center,
-                                    style: const TextStyle(
-                                      fontFamily: 'serif',
-                                      fontSize: 21,
-                                      fontWeight: FontWeight.w700,
-                                      letterSpacing: 0.7,
-                                      color: _inkColor,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 12),
-                                  Center(
-                                    child: Container(
-                                      width: 88,
-                                      height: 1.2,
-                                      color: const Color.fromARGB(
-                                        125,
-                                        74,
-                                        48,
-                                        26,
+                                  const Positioned.fill(
+                                    child: IgnorePointer(
+                                      child: ColoredBox(
+                                        color: Color.fromARGB(
+                                          34,
+                                          245,
+                                          232,
+                                          200,
+                                        ),
                                       ),
                                     ),
                                   ),
-                                  const SizedBox(height: 18),
-                                  Text(
-                                    body,
-                                    style: const TextStyle(
-                                      fontFamily: 'serif',
-                                      fontSize: 15.5,
-                                      height: 1.55,
-                                      color: _inkColor,
-                                    ),
-                                  ),
-                                  if (marginNote != null &&
-                                      marginNote!.isNotEmpty) ...[
-                                    const SizedBox(height: 26),
-                                    Align(
-                                      alignment: Alignment.centerRight,
-                                      child: Transform.rotate(
-                                        angle: -0.035,
-                                        child: ConstrainedBox(
-                                          constraints: const BoxConstraints(
-                                            maxWidth: 250,
+                                  SingleChildScrollView(
+                                    padding: contentPadding,
+                                    child: Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.stretch,
+                                      children: [
+                                        Icon(
+                                          isBook
+                                              ? Icons.menu_book_outlined
+                                              : Icons.history_edu_outlined,
+                                          size: 24,
+                                          color: const Color.fromARGB(
+                                            170,
+                                            74,
+                                            48,
+                                            26,
                                           ),
+                                        ),
+                                        const SizedBox(height: 8),
+                                        Text(
+                                          title,
+                                          textAlign: TextAlign.center,
+                                          style: const TextStyle(
+                                            fontFamily: 'serif',
+                                            fontSize: 20,
+                                            fontWeight: FontWeight.w700,
+                                            letterSpacing: 0.6,
+                                            color: _inkColor,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 10),
+                                        Center(
                                           child: Container(
-                                            padding: const EdgeInsets.only(
-                                              top: 8,
-                                              left: 10,
-                                              right: 4,
-                                              bottom: 4,
+                                            width: 84,
+                                            height: 1.2,
+                                            color: const Color.fromARGB(
+                                              125,
+                                              74,
+                                              48,
+                                              26,
                                             ),
-                                            decoration: const BoxDecoration(
-                                              border: Border(
-                                                top: BorderSide(
-                                                  color: Color.fromARGB(
-                                                    70,
-                                                    79,
-                                                    72,
-                                                    64,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 16),
+                                        Text(
+                                          body,
+                                          style: const TextStyle(
+                                            fontFamily: 'serif',
+                                            fontSize: 15,
+                                            height: 1.55,
+                                            color: _inkColor,
+                                          ),
+                                        ),
+                                        if (marginNote != null &&
+                                            marginNote!.isNotEmpty) ...[
+                                          const SizedBox(height: 24),
+                                          Padding(
+                                            padding: const EdgeInsets.only(
+                                              left: 16,
+                                              right: 12,
+                                            ),
+                                            child: Align(
+                                              alignment: Alignment.centerRight,
+                                              child: Transform.rotate(
+                                                angle: -0.025,
+                                                child: Container(
+                                                  padding:
+                                                      const EdgeInsets.only(
+                                                        top: 8,
+                                                        left: 8,
+                                                        right: 4,
+                                                        bottom: 4,
+                                                      ),
+                                                  decoration:
+                                                      const BoxDecoration(
+                                                        border: Border(
+                                                          top: BorderSide(
+                                                            color:
+                                                                Color.fromARGB(
+                                                                  70,
+                                                                  79,
+                                                                  72,
+                                                                  64,
+                                                                ),
+                                                            width: 0.9,
+                                                          ),
+                                                        ),
+                                                      ),
+                                                  child: Text(
+                                                    marginNote!,
+                                                    textAlign: TextAlign.right,
+                                                    style: const TextStyle(
+                                                      fontFamily: 'serif',
+                                                      fontSize: 13.5,
+                                                      fontStyle:
+                                                          FontStyle.italic,
+                                                      fontWeight:
+                                                          FontWeight.w500,
+                                                      height: 1.4,
+                                                      letterSpacing: 0.2,
+                                                      color: _pencilColor,
+                                                    ),
                                                   ),
-                                                  width: 0.9,
                                                 ),
                                               ),
                                             ),
-                                            child: Text(
-                                              marginNote!,
-                                              textAlign: TextAlign.right,
-                                              style: const TextStyle(
-                                                fontFamily: 'serif',
-                                                fontSize: 13.5,
-                                                fontStyle: FontStyle.italic,
-                                                fontWeight: FontWeight.w500,
-                                                height: 1.4,
-                                                letterSpacing: 0.3,
-                                                color: _pencilColor,
-                                              ),
-                                            ),
+                                          ),
+                                        ],
+                                      ],
+                                    ),
+                                  ),
+                                  Positioned(
+                                    top: 10,
+                                    right: 10,
+                                    child: Material(
+                                      color: const Color.fromARGB(
+                                        215,
+                                        22,
+                                        16,
+                                        12,
+                                      ),
+                                      shape: const CircleBorder(
+                                        side: BorderSide(
+                                          color: Color.fromARGB(
+                                            180,
+                                            212,
+                                            175,
+                                            55,
+                                          ),
+                                          width: 1.1,
+                                        ),
+                                      ),
+                                      child: InkWell(
+                                        customBorder: const CircleBorder(),
+                                        onTap: () => _handleClose(context),
+                                        child: const Padding(
+                                          padding: EdgeInsets.all(7.0),
+                                          child: Icon(
+                                            Icons.close_rounded,
+                                            size: 18,
+                                            color: _antiqueGold,
                                           ),
                                         ),
                                       ),
                                     ),
-                                  ],
+                                  ),
                                 ],
                               ),
                             ),
-                            Positioned(
-                              top: 10,
-                              right: 10,
-                              child: Material(
-                                color: const Color.fromARGB(215, 22, 16, 12),
-                                shape: const CircleBorder(
-                                  side: BorderSide(
-                                    color: Color.fromARGB(180, 212, 175, 55),
-                                    width: 1.1,
-                                  ),
-                                ),
-                                child: InkWell(
-                                  customBorder: const CircleBorder(),
-                                  onTap: () => _handleClose(context),
-                                  child: const Padding(
-                                    padding: EdgeInsets.all(7.0),
-                                    child: Icon(
-                                      Icons.close_rounded,
-                                      size: 18,
-                                      color: _antiqueGold,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
+                          ),
+                        );
+                      },
                     ),
                   ),
                   const SizedBox(height: 14),

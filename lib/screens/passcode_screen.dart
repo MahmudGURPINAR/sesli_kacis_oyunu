@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../data/v2_game_data.dart';
 import '../services/audio_service.dart';
 
 class PasscodeScreen extends StatefulWidget {
@@ -51,7 +52,7 @@ class _PasscodeScreenState extends State<PasscodeScreen> {
     final updatedCode = '$_enteredCode$digit';
 
     if (updatedCode.length < widget.expectedPasscode.length) {
-      widget.audioService.playEffect('tap.mp3');
+      widget.audioService.playEffect(V2GameData.sfxDialClick);
       setState(() {
         _enteredCode = updatedCode;
         _statusMessage = '4 haneli şifreyi gir.';
@@ -66,14 +67,14 @@ class _PasscodeScreenState extends State<PasscodeScreen> {
 
     setState(() {
       _enteredCode = '';
-      _statusMessage = 'Şifre yanlış, tekrar dene.';
+      _statusMessage = V2GameData.fbSafeWrongCode;
     });
-    widget.audioService.playEffect('error.mp3');
-    widget.audioService.speak('Şifre yanlış, tekrar dene.');
+    widget.audioService.playEffect(V2GameData.sfxError);
+    widget.audioService.speak(V2GameData.fbSafeWrongCode);
   }
 
   void _onVisualDeleteTap() {
-    widget.audioService.playEffect('tap.mp3');
+    widget.audioService.playEffect(V2GameData.sfxDialClick);
     if (_enteredCode.isEmpty) return;
 
     setState(() {
@@ -99,12 +100,12 @@ class _PasscodeScreenState extends State<PasscodeScreen> {
         _currentDigit = (_currentDigit - 1 + 10) % 10;
       }
     });
-    widget.audioService.playEffect('tap.mp3');
+    widget.audioService.playEffect(V2GameData.sfxDialClick);
     widget.audioService.speak('$_currentDigit');
   }
 
   void _onBlindSingleTap() {
-    widget.audioService.playEffect('tap.mp3');
+    widget.audioService.playEffect(V2GameData.sfxDialClick);
     widget.audioService.speak(
       '${_enteredCode.length + 1}. hane, şu anki rakam $_currentDigit',
     );
@@ -119,7 +120,7 @@ class _PasscodeScreenState extends State<PasscodeScreen> {
         _enteredCode = updatedCode;
         _currentDigit = 0;
       });
-      widget.audioService.playEffect('tap.mp3');
+      widget.audioService.playEffect(V2GameData.sfxDialClick);
       widget.audioService.speak(
         '$selectedDigit seçildi. ${updatedCode.length + 1}. hane, şu anki rakam 0',
       );
@@ -135,9 +136,9 @@ class _PasscodeScreenState extends State<PasscodeScreen> {
       _enteredCode = '';
       _currentDigit = 0;
     });
-    widget.audioService.playEffect('error.mp3');
+    widget.audioService.playEffect(V2GameData.sfxError);
     widget.audioService.speak(
-      'Şifre yanlış, tekrar dene. 1. hane, şu anki rakam 0',
+      '${V2GameData.fbSafeWrongCode} 1. hane, şu anki rakam 0',
     );
   }
 
@@ -266,7 +267,7 @@ class _PasscodeScreenState extends State<PasscodeScreen> {
             textAlign: TextAlign.center,
             style: TextStyle(
               fontSize: 14,
-              color: _statusMessage == 'Şifre yanlış, tekrar dene.'
+              color: _statusMessage == V2GameData.fbSafeWrongCode
                   ? Colors.redAccent
                   : Colors.white70,
             ),

@@ -71,6 +71,8 @@ class GeminiService {
       'Hangi eşyanın tam olarak nerede kullanılacağını, bir nesnenin altında, içinde '
       'ya da arkasında ne olduğunu ASLA doğrudan söyleme. '
       '"Lambayı kaldır", "kitaptaki tarih şifredir" gibi doğrudan talimat verme. '
+      'Oyuncunun zaten tamamladığı aşamalara (örneğin dolap açıldıysa veya kitap okunduysa masaya) '
+      'KESİNLİKLE geri yönlendirme; yalnızca verilen sıradaki hedefe göre 1-2 cümlelik gizemli dürtme ver. '
       'Bunun yerine oyuncunun dikkatini doğru yöne çeken, merak uyandıran ima cümleleri kur. '
       'Örnek ton: "Masadaki nesneleri tek tek yoklamakta fayda var, aradığın şey tam '
       'burnunun dibinde saklı olabilir." ya da "Az önce incelediğin sayfalarda gözden '
@@ -89,19 +91,6 @@ class GeminiService {
     'safe_unlocked': 'Çelik kasa açıldı',
     'iron_key_taken': 'Büyük demir anahtar alındı',
     'door_unlocked': 'Çıkış kapısı açıldı',
-  };
-
-  /// Sıradaki eksik bayrağa ulaşmak için oyuncunun gitmesi gereken duvar.
-  static const Map<String, String> _v2FlagWalls = {
-    'letter_read': 'wall_desk',
-    'lamp_lifted': 'wall_desk',
-    'brass_key_taken': 'wall_desk',
-    'cabinet_unlocked': 'wall_cabinet',
-    'book_read': 'wall_cabinet',
-    'painting_opened': 'wall_painting',
-    'safe_unlocked': 'wall_painting',
-    'iron_key_taken': 'wall_painting',
-    'door_unlocked': 'wall_door',
   };
 
   /// [currentWallId]: Oyuncunun önünde durduğu duvar (örn. 'wall_desk')
@@ -137,6 +126,159 @@ class GeminiService {
     return buffer.toString();
   }
 
+  ({String targetWallId, String goalContext, bool isCompleted})
+      _resolveV2NextStep({
+    required Set<String> flags,
+    required Set<String> inventory,
+  }) {
+    final bool hasIronKey =
+        flags.contains(V2GameData.flagIronKeyTaken) ||
+        inventory.contains(V2GameData.itemIronKey);
+    final bool hasBrassKey =
+        flags.contains(V2GameData.flagBrassKeyTaken) ||
+        inventory.contains(V2GameData.itemBrassKey);
+
+    // 1. Kapı zaten açıldı
+    if (flags.contains(V2GameData.flagDoorUnlocked)) {
+      return (
+        targetWallId: V2GameData.wallDoor,
+        goalContext:
+            'Oyun zaten bitmek üzere; kapı açıldı. Kısa ve sıcak bir cümleyle dışarı çıkmasını öner.',
+        isCompleted: true,
+      );
+    }
+
+    // 2. Demir anahtar alındı / envanterde -> Kapı kilidini açma aşaması
+    if (hasIronKey) {
+      return (
+        targetWallId: V2GameData.wallDoor,
+        goalContext:
+            'Sıradaki hedef: Kapı duvarındaki ağır kilidi elindeki büyük anahtarla açmak. '
+            'Anahtarın veya kapının adını açıkça söylemeden, elindeki ağır anahtarın odanın '
+            'çıkışındaki büyük kilide yakışacağını ima et. Oyuncuyu asla eski aşamalara geri gönderme.',
+        isCompleted: false,
+      );
+    }
+
+    // 3. Kasa açıldı ama demir anahtar henüz alınmadı
+    if (flags.contains(V2GameData.flagSafeUnlocked)) {
+      return (
+        targetWallId: V2GameData.wallPainting,
+        goalContext:
+            'Sıradaki hedef: Açılmış çelik kasanın içindeki büyük anahtarı almak. '
+            'Kasanın içinde bekleyen ağır nesneye dikkatini çek.',
+        isCompleted: false,
+      );
+    }
+
+    // 4. Tablo açıldı VE kitap okundu -> Kasa şifresi aşaması
+    if (flags.contains(V2GameData.flagPaintingOpened) &&
+        flags.contains(V2GameData.flagBookRead)) {
+      return (
+        targetWallId: V2GameData.wallPainting,
+        goalContext:
+            'Sıradaki hedef: Daha önce okuduğu kayıttaki ve sayfa kenarındaki ayrıntıyı '
+            'tablonun arkasındaki şifreli mekanizmada kullanmak. '
+            '1894 yılını, herhangi bir rakamı veya şifre kelimesini ASLA söyleme; '
+            'oyuncuyu yalnızca okuduğu sayfalardaki detayı hatırlamaya yönlendir. '
+            'Oyuncuyu ASLA masaya geri gönderme.',
+        isCompleted: false,
+      );
+    }
+
+    // 5. Tablo açıldı AMA kitap henüz okunmadı
+    if (flags.contains(V2GameData.flagPaintingOpened)) {
+      if (flags.contains(V2GameData.flagCabinetUnlocked)) {
+        return (
+          targetWallId: V2GameData.wallCabinet,
+          goalContext:
+              'Kasa ortaya çıktı ama şifreyi bulduracak kayıt henüz okunmadı. '
+              'Sıradaki hedef: Açılmış dolabın içindeki eski kitabı inceleyip okumak. '
+              'Oyuncuyu asla masaya geri gönderme.',
+          isCompleted: false,
+        );
+      }
+      if (hasBrassKey) {
+        return (
+          targetWallId: V2GameData.wallCabinet,
+          goalContext:
+              'Kasa ortaya çıktı ama şifre ipucu henüz okunmadı. '
+              'Sıradaki hedef: Elindeki küçük anahtarı kilitli dolapta kullanmak.',
+          isCompleted: false,
+        );
+      }
+      if (flags.contains(V2GameData.flagLampLifted)) {
+        return (
+          targetWallId: V2GameData.wallDesk,
+          goalContext:
+              'Kasa ortaya çıktı ama şifre ipucu henüz okunmadı. '
+              'Sıradaki hedef: Masadaki kaldırılmış lambanın altında parlayan küçük nesneyi almak.',
+          isCompleted: false,
+        );
+      }
+      return (
+        targetWallId: V2GameData.wallDesk,
+        goalContext:
+            'Kasa ortaya çıktı ama şifreye götürecek ipucu henüz bulunmadı. '
+            'Sıradaki hedef: Masadaki nesneleri ve notu dikkatlice incelemek.',
+        isCompleted: false,
+      );
+    }
+
+    // 6. Kitap okundu AMA tablo henüz açılmadı
+    if (flags.contains(V2GameData.flagBookRead)) {
+      return (
+        targetWallId: V2GameData.wallPainting,
+        goalContext:
+            'Kitap incelendi; sıradaki hedef odanın başka bir duvarında gözden kaçan, '
+            'kenarı hafif ayrılmış veya arkasında gizli bir şey saklayabilecek yüzeyi '
+            'yakından incelemek. Oyuncuyu ASLA masaya geri gönderme.',
+        isCompleted: false,
+      );
+    }
+
+    // 7. Dolap açıldı AMA kitap henüz okunmadı
+    if (flags.contains(V2GameData.flagCabinetUnlocked)) {
+      return (
+        targetWallId: V2GameData.wallCabinet,
+        goalContext:
+            'Camlı dolap açıldı; sıradaki hedef açılmış dolabın içindeki eski kitabı okumak. '
+            'Oyuncuyu ASLA masaya geri gönderme.',
+        isCompleted: false,
+      );
+    }
+
+    // 8. Pirinç anahtar alındı / envanterde
+    if (hasBrassKey) {
+      return (
+        targetWallId: V2GameData.wallCabinet,
+        goalContext:
+            'Oyuncunun cebinde/envanterinde küçük bir anahtar var. Sıradaki hedef: '
+            'Elindeki küçük ve zarif anahtarı odadaki kilitli bir yerde denemek.',
+        isCompleted: false,
+      );
+    }
+
+    // 9. Lamba kaldırıldı ama pirinç anahtar alınmadı
+    if (flags.contains(V2GameData.flagLampLifted)) {
+      return (
+        targetWallId: V2GameData.wallDesk,
+        goalContext:
+            'Masadaki gaz lambası kaldırıldı. Sıradaki hedef: Kaldırılan lambanın altında '
+            'parlayan küçük nesneyi alıp cebine koymak.',
+        isCompleted: false,
+      );
+    }
+
+    // 10. Başlangıç
+    return (
+      targetWallId: V2GameData.wallDesk,
+      goalContext:
+          'Sıradaki hedef: Masa duvarındaki notu ve masanın üstündeki nesneleri dikkatlice incelemek.',
+      isCompleted: false,
+    );
+  }
+
   String _buildV2UserPrompt({
     required String currentWallId,
     required bool isZoomedIn,
@@ -144,9 +286,11 @@ class GeminiService {
     required List<String> inventoryIds,
   }) {
     final wallName = V2GameData.getWallById(currentWallId)?.name ?? currentWallId;
+    final Set<String> flagSet = activeFlags.toSet();
+    final Set<String> inventorySet = inventoryIds.toSet();
 
     final doneLabels = V2GameData.flagOrder
-        .where(activeFlags.contains)
+        .where(flagSet.contains)
         .map((f) => _v2FlagLabels[f] ?? f)
         .toList();
 
@@ -154,38 +298,36 @@ class GeminiService {
         .map((id) => V2GameData.getItemById(id)?.name ?? id)
         .toList();
 
-    String? nextFlag;
-    for (final flag in V2GameData.flagOrder) {
-      if (!activeFlags.contains(flag)) {
-        nextFlag = flag;
-        break;
-      }
-    }
+    final resolved = _resolveV2NextStep(
+      flags: flagSet,
+      inventory: inventorySet,
+    );
 
     final buffer = StringBuffer()
       ..writeln('Oyuncunun durumu:')
       ..writeln('- Önünde durduğu yer: $wallName '
           '(${isZoomedIn ? 'yakın çekimde, alt nesneleri inceliyor' : 'oda görünümünde, duvara henüz yaklaşmadı'}).')
-      ..writeln('- Yapılanlar: ${doneLabels.isEmpty ? 'henüz hiçbir şey' : doneLabels.join(', ')}.')
+      ..writeln('- Şu ana kadar tamamlanan adımlar (bunlara ASLA geri yönlendirme): '
+          '${doneLabels.isEmpty ? 'henüz hiçbir şey' : doneLabels.join(', ')}.')
       ..writeln('- Cebindekiler: ${itemNames.isEmpty ? 'boş' : itemNames.join(', ')}.');
 
-    if (nextFlag == null) {
-      buffer.writeln('Oyuncu tüm adımları tamamladı; kısa ve sıcak bir cümleyle dışarı çıkmasını öner.');
+    if (resolved.isCompleted) {
+      buffer.writeln(resolved.goalContext);
     } else {
-      final targetWallId = _v2FlagWalls[nextFlag];
       final targetWallName =
-          V2GameData.getWallById(targetWallId ?? '')?.name ?? 'odanın başka bir köşesi';
-      final isOnTargetWall = targetWallId == currentWallId;
+          V2GameData.getWallById(resolved.targetWallId)?.name ??
+          'odanın başka bir köşesi';
+      final bool isOnTargetWall = resolved.targetWallId == currentWallId;
       buffer
-        ..writeln('Sıradaki adım (gizli bağlam): ${V2GameData.hintContexts[nextFlag] ?? ''}')
+        ..writeln('Sıradaki tek hedef (gizli bağlam): ${resolved.goalContext}')
         ..writeln(isOnTargetWall
             ? 'Oyuncu doğru duvarın önünde. '
                 '${isZoomedIn ? 'Yakın çekimdeki ayrıntılara dikkatini çek.' : 'Duvara yaklaşıp ayrıntılara bakmasını ima et.'}'
-            : 'Oyuncu yanlış duvarın önünde; doğru yer $targetWallName. '
-                'Duvarın adını doğrudan söylemeden, odanın başka bir köşesini yoklamasını ima et.');
+            : 'Oyuncu şu an farklı bir duvarın önünde; hedef yer $targetWallName. '
+                'Duvarın adını doğrudan söylemeden, odanın başka bir köşesine yönelmesini ima et.');
     }
     buffer.writeln('Oyuncu bir soru sormadı, sadece ipucu istiyor. '
-        'Kurallara uyarak en fazla 2 kısa cümlelik gizemli bir dürtme ver.');
+        'Kurallara uyarak yalnızca verilen sıradaki hedefe göre en fazla 2 kısa cümlelik gizemli bir dürtme ver.');
     return buffer.toString();
   }
 
