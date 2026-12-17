@@ -64,6 +64,7 @@ flutter:
   assets:
     - assets/images/
     - assets/images/v2/
+    - assets/voice/
     - assets/sounds/
     - .env
 
