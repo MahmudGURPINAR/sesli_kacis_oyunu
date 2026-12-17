@@ -85,7 +85,7 @@ class GeminiService {
     'letter_read': 'Masadaki kapanış notu okundu',
     'lamp_lifted': 'Gaz lambası kaldırıldı',
     'brass_key_taken': 'Küçük pirinç anahtar alındı',
-    'cabinet_unlocked': 'Camlı dolap açıldı',
+    'cabinet_unlocked': 'Kitap dolabı açıldı',
     'book_read': 'Dolaptaki kitap okundu',
     'painting_opened': 'Tablo yana açıldı ve kasa ortaya çıktı',
     'safe_unlocked': 'Çelik kasa açıldı',
@@ -153,7 +153,7 @@ class GeminiService {
       return (
         targetWallId: V2GameData.wallDoor,
         goalContext:
-            'Sıradaki hedef: Kapı duvarındaki ağır kilidi elindeki büyük anahtarla açmak. '
+            'Sıradaki hedef: Çıkış kapısındaki ağır kilidi elindeki büyük anahtarla açmak. '
             'Anahtarın veya kapının adını açıkça söylemeden, elindeki ağır anahtarın odanın '
             'çıkışındaki büyük kilide yakışacağını ima et. Oyuncuyu asla eski aşamalara geri gönderme.',
         isCompleted: false,
@@ -242,7 +242,7 @@ class GeminiService {
       return (
         targetWallId: V2GameData.wallCabinet,
         goalContext:
-            'Camlı dolap açıldı; sıradaki hedef açılmış dolabın içindeki eski kitabı okumak. '
+            'Kitap dolabı açıldı; sıradaki hedef açılmış dolabın içindeki eski kitabı okumak. '
             'Oyuncuyu ASLA masaya geri gönderme.',
         isCompleted: false,
       );
@@ -274,7 +274,7 @@ class GeminiService {
     return (
       targetWallId: V2GameData.wallDesk,
       goalContext:
-          'Sıradaki hedef: Masa duvarındaki notu ve masanın üstündeki nesneleri dikkatlice incelemek.',
+          'Sıradaki hedef: Çalışma masasındaki notu ve masanın üstündeki nesneleri dikkatlice incelemek.',
       isCompleted: false,
     );
   }
@@ -321,10 +321,10 @@ class GeminiService {
       buffer
         ..writeln('Sıradaki tek hedef (gizli bağlam): ${resolved.goalContext}')
         ..writeln(isOnTargetWall
-            ? 'Oyuncu doğru duvarın önünde. '
-                '${isZoomedIn ? 'Yakın çekimdeki ayrıntılara dikkatini çek.' : 'Duvara yaklaşıp ayrıntılara bakmasını ima et.'}'
-            : 'Oyuncu şu an farklı bir duvarın önünde; hedef yer $targetWallName. '
-                'Duvarın adını doğrudan söylemeden, odanın başka bir köşesine yönelmesini ima et.');
+            ? 'Oyuncu doğru bölümün önünde. '
+                '${isZoomedIn ? 'Yakın çekimdeki ayrıntılara dikkatini çek.' : 'Yaklaşıp ayrıntılara bakmasını ima et.'}'
+            : 'Oyuncu şu an odanın farklı bir bölümünün önünde; hedef yer $targetWallName. '
+                'Bölümün adını doğrudan söylemeden, odanın başka bir köşesine yönelmesini ima et.');
     }
     buffer.writeln('Oyuncu bir soru sormadı, sadece ipucu istiyor. '
         'Kurallara uyarak yalnızca verilen sıradaki hedefe göre en fazla 2 kısa cümlelik gizemli bir dürtme ver.');
