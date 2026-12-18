@@ -1,6 +1,6 @@
-/// Gece Yarısı Kütüphanesi - V2 (4 duvarlı kaçış odası) oyun verileri.
+/// Gece Yarısı Kütüphanesi - V2 (4 bölümlü kaçış odası) oyun verileri.
 ///
-/// Ortak sözleşme:
+/// Ortak sözleşme (ID'ler değişmedi):
 /// - Duvarlar: 'wall_desk', 'wall_cabinet', 'wall_painting', 'wall_door'
 /// - Eşyalar: 'item_brass_key', 'item_iron_key'
 /// - Bayraklar: 'letter_read', 'lamp_lifted', 'brass_key_taken',
@@ -9,16 +9,18 @@
 /// - Hotspotlar: 'hs_letter', 'hs_lamp', 'hs_brass_key', 'hs_cabinet_lock',
 ///   'hs_book', 'hs_painting', 'hs_safe_dial', 'hs_iron_key', 'hs_door_lock'
 ///
-/// Geçiş kolaylığı: V2TempData ile aynı isimli yardımcılar (walls, items,
-/// getItemById, getWallBlindDescription, getCloseupImagePath,
-/// getCloseupStateLabel, getActiveHotspots, paperLetterBgPath, paperBookBgPath)
-/// burada da var. V2Wall ayrıca v2ImagePath / blindDescription getter'larını
-/// ve fallbackImagePath alanını taşır.
+/// Ekranda görünen adlar: Çalışma Masası, Kitap Dolabı, Yaldızlı Tablo,
+/// Çıkış Kapısı.
 ///
-/// Hotspot koordinatları 0.0–1.0 oranıdır (x, y sol üst köşe; width, height
-/// boyut) ve gerçek 1080x1920 yakın çekim görselleri üzerinde ölçülmüştür
-/// (hs_lamp kutusu, lambanın hem ilk yerini hem kaldırılmış yerini kapsar).
-/// Ekranda son ince ayar yapılabilir.
+/// Koordinatlar 0.0–1.0 oranıdır (x, y: sol üst köşe; width, height: boyut).
+/// Tamamı gerçek 1080x1920 görseller üzerinde ölçülmüş ve kutular görselin
+/// üstüne çizilerek kontrol edilmiştir. Her kutu yalnızca ilgili nesneyi
+/// kapsar:
+/// - Yakın çekim hotspotları ilgili yakın çekim görseline göredir.
+/// - V2Wall.wallHotspot, yakınlaştırma öncesi duvar görseline göredir.
+/// - Gaz lambası, kaldırılmadan önce masanın önünde, kaldırıldıktan sonra
+///   arka rafta durur. Bu yüzden iki kutusu vardır (hsLamp, hsLampLifted);
+///   ikisinin id'si de 'hs_lamp' olduğu için ekran kodu değişmeden çalışır.
 library;
 
 class V2Item {
@@ -62,6 +64,10 @@ class V2Wall {
   final String blindWallDescription;
   final List<V2Hotspot> hotspots;
 
+  /// Yakınlaştırma öncesi duvar görselindeki ana nesnenin kutusu
+  /// (masa, dolap, tablo, kapı). Bu alana dokununca yakın çekime girilir.
+  final V2Hotspot? wallHotspot;
+
   /// V2 görseli yüklenemezse gösterilecek V1 görseli.
   final String fallbackImagePath;
 
@@ -71,6 +77,7 @@ class V2Wall {
     required this.wallImagePath,
     required this.blindWallDescription,
     required this.hotspots,
+    this.wallHotspot,
     this.fallbackImagePath = 'assets/images/room_bg.png',
   });
 
@@ -103,7 +110,7 @@ class V2GameData {
   static const String flagIronKeyTaken = 'iron_key_taken';
   static const String flagDoorUnlocked = 'door_unlocked';
 
-  /// Bayrakların oyundaki doğal sırası (ipucu sisteminde "sıradaki adım" için).
+  /// Bayrakların oyundaki doğal sırası.
   static const List<String> flagOrder = [
     flagLetterRead,
     flagLampLifted,
@@ -121,24 +128,19 @@ class V2GameData {
   // ---------------------------------------------------------------------------
   // Ses efektleri (AudioService.playEffect ile çalınır; assets/sounds/ altında)
   // ---------------------------------------------------------------------------
-  // V1'den gelen 4 ses
   static const String sfxTap = 'tap.mp3';
   static const String sfxSuccess = 'success.mp3';
   static const String sfxError = 'error.mp3'; // yanlış şifre
   static const String sfxDoorOpen = 'door_open.mp3'; // çıkış kapısı açılınca
-
-  // V2 için istenen 3 ses
   static const String sfxPaper = 'paper.mp3'; // not ya da kitap açılınca
   static const String sfxPickup = 'pickup.mp3'; // anahtar cebe alınınca
   static const String sfxCreak = 'creak.mp3'; // genel gıcırtı (yedek)
-
-  // V2 ayrıştırılmış sesler (önerilen kullanım)
   static const String sfxLamp = 'lamp.mp3'; // gaz lambası kaldırılınca
-  static const String sfxCabinetOpen = 'cabinet_open.mp3'; // dolap kilidi açılıp cam kapak aralanınca
-  static const String sfxPaintingOpen = 'painting_open.mp3'; // tablo menteşesinden yana açılınca
-  static const String sfxDialClick = 'dial_click.mp3'; // şifre ekranında her rakam seçiminde
-  static const String sfxSafeOpen = 'safe_open.mp3'; // kasa doğru şifreyle açılınca
-  static const String sfxLocked = 'locked.mp3'; // kilitli dolap/kapıya anahtarsız dokununca
+  static const String sfxCabinetOpen = 'cabinet_open.mp3'; // kitap dolabı açılınca
+  static const String sfxPaintingOpen = 'painting_open.mp3'; // tablo yana açılınca
+  static const String sfxDialClick = 'dial_click.mp3'; // şifrede her rakam seçiminde
+  static const String sfxSafeOpen = 'safe_open.mp3'; // kasa açılınca
+  static const String sfxLocked = 'locked.mp3'; // kilitli yere anahtarsız dokununca
 
   // ---------------------------------------------------------------------------
   // Görsel yolları
@@ -181,68 +183,69 @@ class V2GameData {
   /// Standart modda açılışta bir kez okunur. Kontrol talimatı içermez.
   static const String storyIntroVisual =
       'Eski şehir kütüphanesinde ders çalışırken uyuyakaldın. '
-      'Gözlerini açtığında ışıklar sönmüş, ağır meşe kapı çoktan kilitlenmiş. '
-      'Kütüphane sorumlusu Nuri Bey yedek anahtarlarını hep bu odada tutardı. '
-      'Dört duvarı dikkatle incele ve sabah olmadan çıkış yolunu bul.';
+      'Gözlerini açtığında ışıklar sönmüş, ağır meşe kapı kilitlenmişti. '
+      'Kütüphane sorumlusu Nuri Bey, yedek anahtarları her zaman bu odada saklardı. '
+      'Odayı dikkatle incele ve sabah olmadan çıkış yolunu bul.';
 
-  /// Görme engelli modda açılışta okunur: hikaye + kontroller.
+  /// Görme engelli modda açılışta okunur: hikaye ve kontroller.
   static const String storyIntroBlind =
       'Eski şehir kütüphanesinde ders çalışırken uyuyakaldın. '
-      'Gözlerini açtığında ışıklar sönmüş, ağır meşe kapı çoktan kilitlenmiş. '
-      'Kütüphane sorumlusu Nuri Bey yedek anahtarlarını hep bu odada tutardı. '
-      'Kontroller şöyle. '
-      'Duvarlar ya da nesneler arasında gezmek için sağa veya sola kaydır. '
+      'Gözlerini açtığında ışıklar sönmüş, ağır meşe kapı kilitlenmişti. '
+      'Kütüphane sorumlusu Nuri Bey, yedek anahtarları her zaman bu odada saklardı. '
+      'Oyunu şöyle oynayacaksın. '
+      'Odanın bölümleri ve nesneler arasında gezmek için sağa ya da sola kaydır. '
       'Bulunduğun yeri dinlemek için tek tıkla. '
-      'Yaklaşmak ya da bir şeyle etkileşime girmek için çift tıkla. '
+      'Bir nesneye yaklaşmak ya da onunla etkileşime girmek için çift tıkla. '
       'Geri çıkmak için aşağı kaydır. '
       'Cebindeki eşyalardan birini seçmek için yukarı kaydır. '
-      'Takılırsan ekrana uzun bas, sana bir ipucu fısıldanacak. '
-      'Şu an Masa Duvarı önündesin.';
+      'Takıldığında ekrana uzun bas, sana bir ipucu verilecek. '
+      'Şu an Çalışma Masası önündesin.';
 
   static const String victoryText =
-      'İri demir anahtar kilitte ağır ağır döndü ve meşe kapı uzun bir gıcırtıyla açıldı. '
+      'İri demir anahtarı kilitte çevirdin ve meşe kapı uzun bir gıcırtıyla açıldı. '
       'Serin gece havası yüzüne çarptı. '
-      'Nuri Bey\'in sakladığı her sırrı çözdün ve gece yarısı kütüphanesinden kaçmayı başardın. '
-      'Tebrikler, özgürsün!';
+      'Nuri Bey\'in sakladığı bütün sırları çözdün ve kütüphaneden kaçmayı başardın. '
+      'Tebrikler, artık özgürsün!';
 
   // ---------------------------------------------------------------------------
   // Mektup (masadaki kapanış notu)
-  // Cevabı açıkça söylemez; "ışığın gölgesi" ve "fitil" lambaya doğal bir ima.
+  // Cevabı açıkça söylemez; "ışığın gölgesi" ve "lambanın fitili" ile lambayı
+  // doğal biçimde ima eder.
   // ---------------------------------------------------------------------------
   static const String letterTitle = 'Kapanış Notu';
 
   static const String letterBody =
-      'Okuma salonu bu akşam da geç boşaldı. İade edilen kitapları sabah ilk iş '
-      'raflarına dizelim.\n\n'
-      'Kuruluş kayıtları yine camlı dolapta; kapağı kilitli kalsın, tozlanmasınlar. '
-      'Dolabın küçük anahtarı her zamanki yerinde, gece boyu ışığın gölgesinde '
-      'beklesin.\n\n'
-      'Lambanın fitili iyice kısaldı, yarın yenisini alalım.\n\n'
-      '— Kütüphane Sorumlusu Nuri';
+      'Okuma salonu bu akşam da geç boşaldı. Sabah ilk iş, iade edilen kitapları '
+      'raflarına yerleştirelim.\n\n'
+      'Kuruluş kayıtları yine kitap dolabında duruyor. Tozlanmasınlar diye dolabı '
+      'kilitledim. Dolabın küçük anahtarını her zamanki yerine, ışığın gölgesine '
+      'bıraktım.\n\n'
+      'Lambanın fitili iyice kısaldı. Yarın yenisini almayı unutmayalım.\n\n'
+      'Kütüphane Sorumlusu\nNuri';
 
-  /// Görme engelli modda okunacak hali (satır sonları ve uzun çizgi olmadan).
+  /// Görme engelli modda okunacak hali.
   static const String letterBodyBlind =
-      'Okuma salonu bu akşam da geç boşaldı. İade edilen kitapları sabah ilk iş '
-      'raflarına dizelim. '
-      'Kuruluş kayıtları yine camlı dolapta; kapağı kilitli kalsın, tozlanmasınlar. '
-      'Dolabın küçük anahtarı her zamanki yerinde, gece boyu ışığın gölgesinde '
-      'beklesin. '
-      'Lambanın fitili iyice kısaldı, yarın yenisini alalım. '
+      'Okuma salonu bu akşam da geç boşaldı. Sabah ilk iş, iade edilen kitapları '
+      'raflarına yerleştirelim. '
+      'Kuruluş kayıtları yine kitap dolabında duruyor. Tozlanmasınlar diye dolabı '
+      'kilitledim. Dolabın küçük anahtarını her zamanki yerine, ışığın gölgesine '
+      'bıraktım. '
+      'Lambanın fitili iyice kısaldı. Yarın yenisini almayı unutmayalım. '
       'İmza: Kütüphane Sorumlusu Nuri.';
 
   // ---------------------------------------------------------------------------
-  // Kitap (dolaptaki kuruluş kaydı)
-  // bookBody yalnızca kitabın kendi metni; kenar notu ayrı (bookMarginNote).
+  // Kitap (kitap dolabındaki kuruluş kaydı)
+  // bookBody yalnızca kitabın kendi metnidir; kenar notu ayrıdır (bookMarginNote).
   // ---------------------------------------------------------------------------
   static const String bookTitle = 'Kütüphane Kuruluş Kaydı';
 
   static const String bookBody =
       'Kayıt No: IV\n\n'
-      'Şehrin ilk halk kütüphanesi, ağır meşe kapılarını 1894 yılının soğuk bir '
-      'kış gecesinde okuyucularına açtı. O ilk gece raflarda yalnızca kırk iki '
-      'kitap, masada da tek bir gaz lambası vardı.\n\n'
-      'Kurucular, kütüphanenin en kıymetli emanetlerini kimsenin aklına '
-      'gelmeyecek bir yerde saklamaya karar verdiler.';
+      'Şehrin ilk halk kütüphanesi, 1894 yılının soğuk bir kış gecesinde '
+      'kapılarını okuyucularına açtı. O gece raflarda yalnızca kırk iki kitap, '
+      'masada ise tek bir gaz lambası vardı.\n\n'
+      'Kurucular, kütüphanenin en değerli emanetlerini kimsenin aklına '
+      'gelmeyecek bir yerde saklamaya karar verdi.';
 
   /// Kitap sayfasının alt köşesine eğik, soluk kurşun kalemle basılacak not.
   static const String bookMarginNote = 'Sırlarım, doğduğum yılda kilitli. — N.';
@@ -250,81 +253,79 @@ class V2GameData {
   /// Görme engelli modda okunacak hali. 1894 düz yıl olarak okunur.
   static const String bookBodyBlind =
       'Kayıt numarası dört. '
-      'Şehrin ilk halk kütüphanesi, ağır meşe kapılarını 1894 yılının soğuk bir '
-      'kış gecesinde okuyucularına açtı. O ilk gece raflarda yalnızca kırk iki '
-      'kitap, masada da tek bir gaz lambası vardı. '
-      'Kurucular, kütüphanenin en kıymetli emanetlerini kimsenin aklına '
-      'gelmeyecek bir yerde saklamaya karar verdiler. '
-      'Sayfanın alt köşesine kurşun kalemle eğik bir not düşülmüş: '
+      'Şehrin ilk halk kütüphanesi, 1894 yılının soğuk bir kış gecesinde '
+      'kapılarını okuyucularına açtı. O gece raflarda yalnızca kırk iki kitap, '
+      'masada ise tek bir gaz lambası vardı. '
+      'Kurucular, kütüphanenin en değerli emanetlerini kimsenin aklına '
+      'gelmeyecek bir yerde saklamaya karar verdi. '
+      'Sayfanın alt köşesinde kurşun kalemle yazılmış eğik bir not var: '
       'Sırlarım, doğduğum yılda kilitli.';
 
   // ---------------------------------------------------------------------------
-  // Etkileşim geri bildirimleri (kısa metinler)
+  // Etkileşim geri bildirimleri
   // ...Visual: standart mod durum çubuğu, ...Blind: görme engelli mod seslendirmesi
   // ---------------------------------------------------------------------------
   static const String fbLampLiftedVisual =
-      'Gaz lambasını kenara çektin. Altında küçük bir şey parlıyor!';
+      'Gaz lambasını kaldırdın. Altında küçük bir şey parlıyor!';
   static const String fbLampLiftedBlind =
-      'Gaz lambasını kenara çektin. Altında küçük bir şey parlıyor. '
-      'Sağa veya sola kaydırıp yeni öğeyi bulabilirsin.';
-  static const String fbLampAlreadyLifted =
-      'Sönmüş eski bir gaz lambası, zaten kenara çekilmiş.';
-  static const String fbLampIdle = 'Sönmüş eski bir gaz lambası. Camı soğuk.';
+      'Gaz lambasını kaldırdın. Altında küçük bir şey parlıyor. '
+      'Yeni öğeyi bulmak için sağa ya da sola kaydır.';
+  static const String fbLampAlreadyLifted = 'Gaz lambasını zaten kaldırmıştın.';
+  static const String fbLampIdle = 'Eski bir gaz lambası. Sönmüş ve camı soğuk.';
 
-  static const String fbBrassKeyTakenVisual =
-      'Küçük Pirinç Anahtar cebine eklendi.';
+  static const String fbBrassKeyTakenVisual = 'Küçük pirinç anahtarı cebine koydun.';
   static const String fbBrassKeyTakenBlind =
-      'Küçük Pirinç Anahtar cebine eklendi. '
+      'Küçük pirinç anahtarı cebine koydun. '
       'Cebindeki eşyaları seçmek için yukarı kaydırabilirsin.';
 
   static const String fbCabinetUnlockedVisual =
-      'Pirinç anahtar kilide oturdu, dolabın cam kapağı aralandı.';
+      'Pirinç anahtar kilide oturdu ve kitap dolabının kapağı açıldı.';
   static const String fbCabinetUnlockedBlind =
-      'Pirinç anahtar kilide oturdu ve dolabın cam kapağı aralandı. '
-      'İçeride eski, deri ciltli bir kitap dikkatini çekiyor. İncelemek için çift tıkla.';
+      'Pirinç anahtar kilide oturdu ve kitap dolabının kapağı açıldı. '
+      'Raflarda eski, deri ciltli bir kitap dikkatini çekiyor. '
+      'İncelemek için çift tıkla.';
   static const String fbCabinetLocked =
-      'Camlı dolap kilitli. Zarif ve küçük bir anahtar gerekiyor.';
+      'Kitap dolabı kilitli. Bu kilit küçük bir anahtar istiyor.';
   static const String fbCabinetLockedVisualHint =
-      'Camlı dolap kilitli. Alttaki envanterden bir eşya seçip yeniden dene.';
+      'Kitap dolabı kilitli. Alttaki envanterden bir eşya seçip tekrar dene.';
   static const String fbCabinetLockedBlindHint =
-      'Camlı dolap kilitli. Elini cebine attın. '
-      'Cebindeki eşyayı seçmek için yukarı kaydırıp tekrar çift tıkla.';
-  static const String fbWrongItemSmallLock =
-      'Elindeki eşya bu küçük kilide uymuyor.';
+      'Kitap dolabı kilitli. Elini cebine attın. '
+      'Bir eşya seçmek için yukarı kaydır, sonra tekrar çift tıkla.';
+  static const String fbWrongItemSmallLock = 'Elindeki eşya bu küçük kilide uymuyor.';
 
   static const String fbPaintingOpenedVisual =
-      'Tablo menteşesinden yana açıldı! Arkasında gizli bir çelik kasa var.';
+      'Tablo menteşesinin üzerinde yana açıldı. Arkasında gizli bir çelik kasa var!';
   static const String fbPaintingOpenedBlind =
-      'Tablo menteşesinden yana açıldı. Arkasında duvara gömülü, '
-      'dört haneli şifre kilidi olan çelik bir kasa var. Şifreyi girmek için çift tıkla.';
+      'Tablo menteşesinin üzerinde yana açıldı. '
+      'Arkasında duvara gömülü bir çelik kasa var. '
+      'Kasa, dört haneli bir şifreyle kilitli. '
+      'Şifreyi girmek için çift tıkla.';
 
   static const String fbSafeOpenedVisual =
       'Kasa açıldı! İçinde iri bir demir anahtar duruyor.';
   static const String fbSafeOpenedBlind =
       'Son rakam da yerine oturdu ve çelik kasa açıldı. '
       'İçinde iri ve soğuk bir demir anahtar duruyor.';
-  static const String fbSafeWrongCode = 'Şifre yanlış, tekrar dene.';
-  static const String fbSafeExited =
-      'Şifre ekranından çıkıldı. Çelik kasanın önündesin.';
+  static const String fbSafeWrongCode = 'Şifre yanlış. Tekrar dene.';
+  static const String fbSafeExited = 'Şifre ekranından çıktın. Çelik kasanın önündesin.';
 
-  static const String fbIronKeyTakenVisual =
-      'Büyük Demir Anahtar cebine eklendi.';
+  static const String fbIronKeyTakenVisual = 'Büyük demir anahtarı cebine koydun.';
   static const String fbIronKeyTakenBlind =
-      'Büyük Demir Anahtar cebine eklendi. '
-      'Kasada başka bir şey kalmadı, oda görünümüne döndün.';
+      'Büyük demir anahtarı cebine koydun. '
+      'Kasada başka bir şey kalmadı. Oda görünümüne döndün.';
 
   static const String fbDoorLocked =
-      'Ağır meşe kapı kilitli. Büyük bir anahtar gerekiyor.';
+      'Çıkış kapısı kilitli. Bu ağır kilit büyük bir anahtar istiyor.';
   static const String fbDoorLockedVisualHint =
-      'Ağır meşe kapı kilitli. Alttaki envanterden bir eşya seçip yeniden dene.';
+      'Çıkış kapısı kilitli. Alttaki envanterden bir eşya seçip tekrar dene.';
   static const String fbDoorLockedBlindHint =
-      'Ağır meşe kapı kilitli. Elini cebine attın. '
-      'Cebindeki eşyayı seçmek için yukarı kaydırıp tekrar çift tıkla.';
+      'Çıkış kapısı kilitli. Elini cebine attın. '
+      'Bir eşya seçmek için yukarı kaydır, sonra tekrar çift tıkla.';
   static const String fbWrongItemDoor =
-      'Elindeki eşya bu ağır kilide uymuyor. Bu kilit küçük bir anahtarla açılacak türden değil.';
+      'Elindeki eşya bu ağır kilide uymuyor. Bu kilidi küçük bir anahtar açamaz.';
 
   static const String fbPocketEmpty = 'Cebin şu an boş.';
-  static const String fbNothingLeft = 'Bu duvarda inceleyecek başka bir şey kalmadı.';
+  static const String fbNothingLeft = 'Burada inceleyecek başka bir şey kalmadı.';
   static const String fbHintLoading = 'İpucu hazırlanıyor, lütfen bekle.';
 
   // ---------------------------------------------------------------------------
@@ -335,14 +336,14 @@ class V2GameData {
       id: itemBrassKey,
       name: 'Küçük Pirinç Anahtar',
       description:
-          'Başına minik bir kitap işareti oyulmuş, zarif ve küçük bir pirinç anahtar.',
+          'Küçük ve zarif bir pirinç anahtar. Başına minik bir kitap işareti oyulmuş.',
       iconPath: iconBrassKeyPath,
     ),
     V2Item(
       id: itemIronKey,
       name: 'Büyük Demir Anahtar',
       description:
-          'Avucunu dolduran, ağır ve soğuk bir demir anahtar. Odadaki küçük kilitlere fazla büyük.',
+          'Ağır ve soğuk bir demir anahtar. Odadaki küçük kilitler için fazla büyük.',
       iconPath: iconIronKeyPath,
     ),
   ];
@@ -355,150 +356,217 @@ class V2GameData {
   }
 
   // ---------------------------------------------------------------------------
-  // Hotspotlar (yakın çekim alt nesneleri)
+  // Yakın çekim hotspotları (koordinatlar yakın çekim görsellerine göre)
   // ---------------------------------------------------------------------------
+
+  /// desk_closeup / desk_lamp_lifted / desk_lamp_empty: mektup kağıdının gövdesi.
+  /// Sağdaki mürekkep hokkası ve tüy kalem kutunun dışındadır.
   static const V2Hotspot hsLetter = V2Hotspot(
     id: 'hs_letter',
     name: 'Kapanış Notu',
     blindDescription:
-        'Masanın kenarında katlanmış, sararmış bir not duruyor. Okumak için çift tıkla.',
-    x: 0.30,
-    y: 0.54,
-    width: 0.58,
-    height: 0.22,
+        'Masanın üzerinde katlanmış, sararmış bir not duruyor. Okumak için çift tıkla.',
+    x: 0.32,
+    y: 0.56,
+    width: 0.41,
+    height: 0.19,
   );
 
+  /// desk_closeup: lambanın ilk yeri (masanın önü, solda).
   static const V2Hotspot hsLamp = V2Hotspot(
     id: 'hs_lamp',
     name: 'Gaz Lambası',
-    blindDescription:
-        'Masanın üzerinde sönmüş, ağır camlı pirinç bir gaz lambası duruyor.',
-    x: 0.06,
-    y: 0.08,
-    width: 0.26,
-    height: 0.58,
+    blindDescription: 'Masanın üzerinde sönmüş, pirinç bir gaz lambası duruyor.',
+    x: 0.10,
+    y: 0.21,
+    width: 0.20,
+    height: 0.45,
   );
 
+  /// desk_lamp_lifted / desk_lamp_empty: lamba arka rafa kaldırılmış hali.
+  static const V2Hotspot hsLampLifted = V2Hotspot(
+    id: 'hs_lamp',
+    name: 'Gaz Lambası',
+    blindDescription: 'Gaz lambası kaldırılmış, masanın arka rafında duruyor.',
+    x: 0.17,
+    y: 0.08,
+    width: 0.17,
+    height: 0.37,
+  );
+
+  /// desk_lamp_lifted: lambanın eski yerindeki halka ve pirinç anahtar.
   static const V2Hotspot hsBrassKey = V2Hotspot(
     id: 'hs_brass_key',
     name: 'Küçük Pirinç Anahtar',
     blindDescription:
-        'Lambanın durduğu yerde küçük, pirinç bir anahtar parlıyor. Almak için çift tıkla.',
-    x: 0.10,
-    y: 0.58,
+        'Lambanın eski yerinde küçük, pirinç bir anahtar parlıyor. Almak için çift tıkla.',
+    x: 0.11,
+    y: 0.60,
     width: 0.20,
-    height: 0.10,
+    height: 0.07,
   );
 
+  /// cabinet_closed_closeup: iki kapak arasındaki pirinç kilit plakaları.
   static const V2Hotspot hsCabinetLock = V2Hotspot(
     id: 'hs_cabinet_lock',
-    name: 'Pirinç Kilit',
-    blindDescription:
-        'Kitap dolabının cam kapağında küçük, pirinç bir kilit var.',
-    x: 0.38,
-    y: 0.43,
-    width: 0.24,
-    height: 0.17,
+    name: 'Dolap Kilidi',
+    blindDescription: 'Kitap dolabının kapağında küçük, pirinç bir kilit var.',
+    x: 0.42,
+    y: 0.45,
+    width: 0.16,
+    height: 0.13,
   );
 
+  /// cabinet_open_closeup: orta raftaki deri ciltli kitap.
   static const V2Hotspot hsBook = V2Hotspot(
     id: 'hs_book',
     name: 'Eski Deri Kitap',
     blindDescription:
-        'Açılan rafın önünde sırtı yaldızlı, eski bir deri kitap duruyor. Okumak için çift tıkla.',
-    x: 0.37,
-    y: 0.37,
-    width: 0.26,
-    height: 0.21,
+        'Rafta, sırtı yaldızlı eski bir deri kitap duruyor. Okumak için çift tıkla.',
+    x: 0.41,
+    y: 0.39,
+    width: 0.21,
+    height: 0.17,
   );
 
+  /// wall_painting (tablo açılmadan önceki yakın çekim): yaldızlı çerçeve.
   static const V2Hotspot hsPainting = V2Hotspot(
     id: 'hs_painting',
     name: 'Yaldızlı Tablo',
     blindDescription:
-        'Yaldız çerçeveli büyük bir tablo. Bir kenarı duvardan hafifçe ayrılmış gibi duruyor.',
+        'Yaldız çerçeveli büyük bir tablo. Çerçevenin bir kenarı duvardan hafifçe ayrılmış.',
     x: 0.21,
-    y: 0.23,
-    width: 0.58,
-    height: 0.42,
+    y: 0.24,
+    width: 0.57,
+    height: 0.40,
   );
 
+  /// painting_safe_closed: çelik kasanın kapağı.
   static const V2Hotspot hsSafeDial = V2Hotspot(
     id: 'hs_safe_dial',
     name: 'Çelik Kasa',
     blindDescription:
-        'Tablonun arkasında, dört haneli şifre kilidi olan çelik bir kasa var. Şifre girmek için çift tıkla.',
-    x: 0.25,
-    y: 0.26,
-    width: 0.47,
-    height: 0.38,
+        'Tablonun arkasında, dört haneli bir şifreyle kilitlenmiş çelik bir kasa var. '
+        'Şifre girmek için çift tıkla.',
+    x: 0.27,
+    y: 0.28,
+    width: 0.43,
+    height: 0.35,
   );
 
+  /// painting_safe_open: kasanın rafındaki demir anahtar.
   static const V2Hotspot hsIronKey = V2Hotspot(
     id: 'hs_iron_key',
     name: 'Büyük Demir Anahtar',
     blindDescription:
         'Açık kasanın içinde iri ve ağır bir demir anahtar duruyor. Almak için çift tıkla.',
-    x: 0.32,
-    y: 0.41,
-    width: 0.30,
-    height: 0.14,
+    x: 0.35,
+    y: 0.44,
+    width: 0.23,
+    height: 0.09,
   );
 
+  /// door_closeup: kilit plakası, anahtar deliği ve halka.
   static const V2Hotspot hsDoorLock = V2Hotspot(
     id: 'hs_door_lock',
-    name: 'Demir Kapı Kilidi',
-    blindDescription:
-        'Ağır meşe kapının ortasında kocaman, demir bir kilit var.',
+    name: 'Kapı Kilidi',
+    blindDescription: 'Meşe kapının ortasında kocaman, demir bir kilit var.',
     x: 0.24,
-    y: 0.29,
-    width: 0.62,
+    y: 0.28,
+    width: 0.66,
     height: 0.42,
   );
 
   // ---------------------------------------------------------------------------
-  // Duvarlar (sırayla)
+  // Yakınlaştırma öncesi duvar hotspotları (koordinatlar duvar görsellerine göre)
+  // ---------------------------------------------------------------------------
+  static const V2Hotspot hsWallDesk = V2Hotspot(
+    id: 'hs_wall_desk',
+    name: 'Çalışma Masası',
+    blindDescription: 'Tozlu, ahşap bir çalışma masası. Yaklaşmak için çift tıkla.',
+    x: 0.08,
+    y: 0.42,
+    width: 0.84,
+    height: 0.46,
+  );
+
+  static const V2Hotspot hsWallCabinet = V2Hotspot(
+    id: 'hs_wall_cabinet',
+    name: 'Kitap Dolabı',
+    blindDescription: 'Uzun bir kitap dolabı. Yaklaşmak için çift tıkla.',
+    x: 0.17,
+    y: 0.22,
+    width: 0.64,
+    height: 0.66,
+  );
+
+  static const V2Hotspot hsWallPainting = V2Hotspot(
+    id: 'hs_wall_painting',
+    name: 'Yaldızlı Tablo',
+    blindDescription: 'Yaldız çerçeveli eski bir tablo. Yaklaşmak için çift tıkla.',
+    x: 0.21,
+    y: 0.24,
+    width: 0.57,
+    height: 0.40,
+  );
+
+  static const V2Hotspot hsWallDoor = V2Hotspot(
+    id: 'hs_wall_door',
+    name: 'Çıkış Kapısı',
+    blindDescription: 'Demir kuşaklı, ağır bir meşe kapı. Yaklaşmak için çift tıkla.',
+    x: 0.20,
+    y: 0.22,
+    width: 0.60,
+    height: 0.64,
+  );
+
+  // ---------------------------------------------------------------------------
+  // Odanın 4 bölümü (sırayla)
   // ---------------------------------------------------------------------------
   static const List<V2Wall> walls = [
     V2Wall(
       id: wallDesk,
-      name: 'Masa Duvarı',
+      name: 'Çalışma Masası',
       wallImagePath: wallDeskImage,
       fallbackImagePath: 'assets/images/item_1.png',
       blindWallDescription:
-          'Önünde tozlu, ahşap bir çalışma masası duruyor. '
-          'Üstünde sönmüş bir gaz lambası ve katlanmış bir not var.',
+          'Önünde tozlu, ahşap bir çalışma masası var. '
+          'Masanın üzerinde sönmüş bir gaz lambası ve katlanmış bir not duruyor.',
       hotspots: [hsLetter, hsLamp, hsBrassKey],
+      wallHotspot: hsWallDesk,
     ),
     V2Wall(
       id: wallCabinet,
-      name: 'Dolap Duvarı',
+      name: 'Kitap Dolabı',
       wallImagePath: wallCabinetImage,
       fallbackImagePath: 'assets/images/item_2.png',
       blindWallDescription:
-          'Önünde camlı, uzun bir kitap dolabı yükseliyor. '
-          'Camın ardında solmuş ciltler sıralanmış, kapağı kilitli.',
+          'Önünde uzun bir kitap dolabı var. '
+          'Cam kapaklarının ardında eski kitaplar sıralanmış. Dolabın kapağı kilitli.',
       hotspots: [hsCabinetLock, hsBook],
+      wallHotspot: hsWallCabinet,
     ),
     V2Wall(
       id: wallPainting,
-      name: 'Tablo Duvarı',
+      name: 'Yaldızlı Tablo',
       wallImagePath: wallPaintingImage,
       fallbackImagePath: 'assets/images/item_3.png',
       blindWallDescription:
-          'Duvarda yaldız çerçeveli, gizemli ve eski bir tablo asılı. '
-          'Bir kenarı duvardan hafifçe ayrılmış gibi duruyor.',
+          'Duvarda yaldız çerçeveli, eski ve gizemli bir tablo asılı. '
+          'Çerçevenin bir kenarı duvardan hafifçe ayrılmış.',
       hotspots: [hsPainting, hsSafeDial, hsIronKey],
+      wallHotspot: hsWallPainting,
     ),
     V2Wall(
       id: wallDoor,
-      name: 'Kapı Duvarı',
+      name: 'Çıkış Kapısı',
       wallImagePath: wallDoorImage,
       fallbackImagePath: 'assets/images/item_4.png',
       blindWallDescription:
-          'Odanın en karanlık köşesinde demir kuşaklı, ağır bir meşe kapı duruyor. '
-          'Üzerinde kocaman bir demir kilit var.',
+          'Odanın en karanlık köşesinde, demir kuşaklı ağır bir meşe kapı var. '
+          'Kapının üzerinde kocaman bir demir kilit duruyor.',
       hotspots: [hsDoorLock],
+      wallHotspot: hsWallDoor,
     ),
   ];
 
@@ -509,6 +577,9 @@ class V2GameData {
     return null;
   }
 
+  /// Yakınlaştırma öncesi duvar görünümündeki ana nesne kutusu.
+  static V2Hotspot? getWallHotspot(String wallId) => getWallById(wallId)?.wallHotspot;
+
   // ---------------------------------------------------------------------------
   // Duruma göre yardımcılar (V2TempData ile aynı imzalar)
   // ---------------------------------------------------------------------------
@@ -516,34 +587,34 @@ class V2GameData {
     switch (wallId) {
       case wallDesk:
         if (flags.contains(flagLampLifted) && !flags.contains(flagBrassKeyTaken)) {
-          return 'Önünde tozlu çalışma masası duruyor. Gaz lambası kenara çekilmiş '
-              've altında küçük bir şey parlıyor.';
+          return 'Önünde tozlu bir çalışma masası var. '
+              'Gaz lambası kaldırılmış ve eski yerinde küçük bir şey parlıyor.';
         }
         if (flags.contains(flagBrassKeyTaken)) {
-          return 'Önünde tozlu çalışma masası duruyor. Üstünde kenara çekilmiş '
-              'sönük gaz lambası ve Nuri Bey\'in kapanış notu var.';
+          return 'Önünde tozlu bir çalışma masası var. '
+              'Masada kaldırılmış gaz lambası ve Nuri Bey\'in kapanış notu duruyor.';
         }
         return getWallById(wallDesk)!.blindWallDescription;
       case wallCabinet:
         if (flags.contains(flagCabinetUnlocked)) {
-          return 'Önünde camlı kitap dolabı duruyor. Kapağı açık, rafların önünde '
-              'eski, deri ciltli bir kitap dikkat çekiyor.';
+          return 'Önünde kitap dolabı var. '
+              'Kapağı açık ve raflarda eski, deri ciltli bir kitap dikkat çekiyor.';
         }
         return getWallById(wallCabinet)!.blindWallDescription;
       case wallPainting:
         if (flags.contains(flagIronKeyTaken)) {
-          return 'Yaldızlı tablo yana açılmış, arkasındaki çelik kasa açık ve boş.';
+          return 'Yaldızlı tablo yana açılmış. Arkasındaki çelik kasa açık ve boş.';
         }
         if (flags.contains(flagSafeUnlocked)) {
-          return 'Yaldızlı tablo yana açılmış, arkasındaki çelik kasa açık duruyor.';
+          return 'Yaldızlı tablo yana açılmış. Arkasındaki çelik kasa açık duruyor.';
         }
         if (flags.contains(flagPaintingOpened)) {
-          return 'Yaldızlı tablo yana açılmış, arkasında şifreli bir çelik kasa var.';
+          return 'Yaldızlı tablo yana açılmış. Arkasında şifreli bir çelik kasa var.';
         }
         return getWallById(wallPainting)!.blindWallDescription;
       case wallDoor:
         if (flags.contains(flagDoorUnlocked)) {
-          return 'Ağır meşe kapı ardına kadar açık.';
+          return 'Çıkış kapısı ardına kadar açık.';
         }
         return getWallById(wallDoor)!.blindWallDescription;
       default:
@@ -577,15 +648,15 @@ class V2GameData {
       case wallDesk:
         if (flags.contains(flagBrassKeyTaken)) return 'Pirinç Anahtar Alındı';
         if (flags.contains(flagLampLifted)) return 'Lamba Kaldırıldı';
-        return 'Masa Yakın Çekim';
+        return 'Çalışma Masası';
       case wallCabinet:
-        if (flags.contains(flagCabinetUnlocked)) return 'Dolap Açık';
-        return 'Dolap Kilitli';
+        if (flags.contains(flagCabinetUnlocked)) return 'Kitap Dolabı Açık';
+        return 'Kitap Dolabı Kilitli';
       case wallPainting:
         if (flags.contains(flagIronKeyTaken)) return 'Kasa Boş';
         if (flags.contains(flagSafeUnlocked)) return 'Kasa Açık';
         if (flags.contains(flagPaintingOpened)) return 'Kasa Ortaya Çıktı';
-        return 'Tablo Kapalı';
+        return 'Yaldızlı Tablo';
       case wallDoor:
         if (flags.contains(flagDoorUnlocked)) return 'Kapı Açık';
         return 'Kapı Kilitli';
@@ -597,11 +668,11 @@ class V2GameData {
   static List<V2Hotspot> getActiveHotspots(String wallId, Set<String> flags) {
     switch (wallId) {
       case wallDesk:
+        final bool lampLifted = flags.contains(flagLampLifted);
         return [
           hsLetter,
-          hsLamp,
-          if (flags.contains(flagLampLifted) && !flags.contains(flagBrassKeyTaken))
-            hsBrassKey,
+          lampLifted ? hsLampLifted : hsLamp,
+          if (lampLifted && !flags.contains(flagBrassKeyTaken)) hsBrassKey,
         ];
       case wallCabinet:
         return [
@@ -628,59 +699,57 @@ class V2GameData {
   // ---------------------------------------------------------------------------
   static const String fullScenarioForAI =
       'Oyunun adı Gece Yarısı Kütüphanesi. Oyuncu eski bir şehir kütüphanesinde '
-      'uyuyakalmış, gece yarısı uyanmış ve ağır meşe kapı kilitli. Oda dört duvardan '
-      'oluşuyor: Masa Duvarı, Dolap Duvarı, Tablo Duvarı ve Kapı Duvarı. Oyuncu '
-      'duvarlar arasında dolaşıyor, bir duvara yaklaşınca yakın çekimde alt nesnelerle '
-      'etkileşime giriyor ve bulduğu eşyaları cebinde (envanterde) taşıyor. '
+      'uyuyakalmış, gece yarısı uyanmış ve ağır meşe kapı kilitli. Oda dört bölümden '
+      'oluşuyor: Çalışma Masası, Kitap Dolabı, Yaldızlı Tablo ve Çıkış Kapısı. '
+      'Oyuncu bu bölümler arasında dolaşıyor. Bir bölüme yaklaşınca yakın çekimde '
+      'nesnelerle etkileşime giriyor ve bulduğu eşyaları cebinde (envanterde) taşıyor. '
       'Çözüm zinciri: '
-      '1) Masa Duvarı: Kütüphane sorumlusu Nuri Bey\'in kapanış notu var; notta dolabın '
-      'küçük anahtarının gece boyu ışığın gölgesinde beklediği ima ediliyor. '
-      '2) Masadaki sönmüş gaz lambası kaldırılınca altında küçük pirinç anahtar görünür, '
-      'oyuncu onu cebine alır. '
-      '3) Dolap Duvarı: Camlı kitap dolabının küçük pirinç kilidi, cepten pirinç anahtar '
-      'seçilip kullanılınca açılır. '
-      '4) Dolaptaki eski deri kitap okununca kütüphanenin 1894 yılında açıldığı ve sayfa '
-      'kenarındaki "Sırlarım, doğduğum yılda kilitli" notu öğrenilir. '
-      '5) Tablo Duvarı: Yaldızlı tablonun bir kenarı duvardan ayrık; tablo yana açılınca '
-      'arkasında dört haneli şifreli çelik kasa çıkar. '
-      '6) Kasanın şifresi kütüphanenin doğum yılıdır, yani 1894. Kasa açılınca içinde iri '
-      'demir anahtar vardır, oyuncu onu cebine alır. '
-      '7) Kapı Duvarı: Ağır meşe kapının demir kilidi, cepten büyük demir anahtar seçilip '
-      'kullanılınca açılır ve oyun biter. Pirinç anahtar bu kilide uymaz.';
+      '1) Çalışma Masası: Kütüphane sorumlusu Nuri Bey\'in kapanış notu var. Notta, '
+      'kitap dolabının küçük anahtarının ışığın gölgesine bırakıldığı ima ediliyor. '
+      '2) Masadaki sönmüş gaz lambası kaldırılınca altında küçük pirinç anahtar görünür. '
+      'Oyuncu anahtarı cebine alır. '
+      '3) Kitap Dolabı: Dolabın küçük pirinç kilidi, cepten pirinç anahtar seçilip '
+      'kullanılınca açılır. '
+      '4) Dolaptaki eski deri kitap okununca kütüphanenin 1894 yılında açıldığı öğrenilir. '
+      'Sayfa kenarında "Sırlarım, doğduğum yılda kilitli" notu vardır. '
+      '5) Yaldızlı Tablo: Tablonun bir kenarı duvardan ayrık durur. Tablo yana açılınca '
+      'arkasında dört haneli şifreli bir çelik kasa çıkar. '
+      '6) Kasanın şifresi kütüphanenin doğum yılıdır, yani 1894. Kasa açılınca içinde '
+      'iri bir demir anahtar vardır. Oyuncu anahtarı cebine alır. '
+      '7) Çıkış Kapısı: Ağır meşe kapının demir kilidi, cepten büyük demir anahtar '
+      'seçilip kullanılınca açılır ve oyun biter. Pirinç anahtar bu kilide uymaz.';
 
-  /// Her bayrağa ulaşmak için gerekenler. Sıradaki eksik bayrağın bağlamı
-  /// ipucu isteğine eklenir.
+  /// Her bayrağa ulaşmak için gerekenler (ipucu sistemi için gizli bağlam).
   static const Map<String, String> hintContexts = {
     flagLetterRead:
-        'Oyuncu henüz masadaki kapanış notunu okumadı. Not Masa Duvarı yakın '
+        'Oyuncu henüz masadaki kapanış notunu okumadı. Not, Çalışma Masası yakın '
         'çekimindedir ve lambaya dair doğal bir ima taşır.',
     flagLampLifted:
-        'Pirinç anahtar masadaki sönmüş gaz lambasının altında. Oyuncu Masa Duvarı '
-        'yakın çekiminde lambayla etkileşime girmeli. Lambayı açıkça söyleme; '
-        'masadaki nesneleri tek tek yoklamasını ya da nottaki ışık ve gölge imasını '
-        'düşünmesini öner.',
+        'Pirinç anahtar, masadaki sönmüş gaz lambasının altında. Oyuncu Çalışma Masası '
+        'yakın çekiminde lambayla etkileşime girmeli. Lambayı açıkça söyleme. Masadaki '
+        'nesneleri tek tek yoklamasını ya da nottaki ışık ve gölge imasını düşünmesini öner.',
     flagBrassKeyTaken:
         'Lamba kaldırıldı ve altında pirinç anahtar parlıyor. Oyuncu anahtarı alıp '
         'cebine koymalı. Gözünün önündeki parıltıya dikkat çek.',
     flagCabinetUnlocked:
-        'Oyuncunun cebinde pirinç anahtar var. Dolap Duvarı\'ndaki camlı dolabın küçük '
-        'kilidinde kullanmalı. Hangi kilit olduğunu açıkça söyleme; küçük ve zarif bir '
-        'anahtarın odada hangi kilide yakışacağını düşündür.',
+        'Oyuncunun cebinde pirinç anahtar var. Anahtarı kitap dolabının küçük kilidinde '
+        'kullanmalı. Hangi kilit olduğunu açıkça söyleme. Küçük ve zarif bir anahtarın '
+        'odadaki hangi kilide yakışacağını düşündür.',
     flagBookRead:
-        'Dolap açıldı. İçindeki eski deri kitap okunmalı. Açılan dolapta dikkat çeken '
-        'bir şey olduğunu ima et.',
+        'Kitap dolabı açıldı. İçindeki eski deri kitap okunmalı. Açılan dolapta dikkat '
+        'çeken bir şey olduğunu ima et.',
     flagPaintingOpened:
-        'Kitap okundu. Sıradaki adım Tablo Duvarı\'ndaki yaldızlı tablonun yana '
-        'açılması. Tablonun duvardan ayrık duran kenarına ya da kitaptaki "kimsenin '
-        'aklına gelmeyecek yer" sözüne dolaylı gönderme yap.',
+        'Kitap okundu. Sıradaki adım, yaldızlı tablonun yana açılması. Tablonun duvardan '
+        'ayrık duran kenarına ya da kitaptaki "kimsenin aklına gelmeyecek yer" sözüne '
+        'dolaylı gönderme yap.',
     flagSafeUnlocked:
-        'Tablonun arkasındaki çelik kasa açılmalı. Şifre 1894, kitaptaki kuruluş yılı '
-        've kenar notundaki "doğduğum yıl" ile bulunur. Şifreyi, yılı ya da rakamları '
-        'ASLA söyleme; okuduğu sayfalarda gözden kaçırdığı bir ayrıntı olabileceğini ima et.',
+        'Tablonun arkasındaki çelik kasa açılmalı. Şifre 1894; kitaptaki kuruluş yılı ve '
+        'kenar notundaki "doğduğum yıl" ile bulunur. Şifreyi, yılı ya da rakamları ASLA '
+        'söyleme. Okuduğu sayfalarda gözden kaçırdığı bir ayrıntı olabileceğini ima et.',
     flagIronKeyTaken:
-        'Kasa açık ve içinde iri demir anahtar var. Oyuncu onu alıp cebine koymalı.',
+        'Kasa açık ve içinde iri demir anahtar var. Oyuncu anahtarı alıp cebine koymalı.',
     flagDoorUnlocked:
-        'Oyuncunun cebinde iri demir anahtar var. Kapı Duvarı\'ndaki ağır meşe kapının '
-        'demir kilidinde kullanmalı. Ağır bir anahtarın ağır bir kilide yakışacağını ima et.',
+        'Oyuncunun cebinde iri demir anahtar var. Anahtarı çıkış kapısının demir '
+        'kilidinde kullanmalı. Ağır bir anahtarın ağır bir kilide yakışacağını ima et.',
   };
 }
