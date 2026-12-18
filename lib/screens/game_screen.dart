@@ -31,8 +31,11 @@ class GameScreen extends StatefulWidget {
 class _GameScreenState extends State<GameScreen> {
   static const int _initialPage = 4000;
   static const bool _showHotspotGuides = false;
-  static const Color _antiqueGold = Color(0xFFD4AF37);
-  static const Color _ivoryCream = Color(0xFFF3EAD8);
+  static const Color _barDark = Color(0xFF0C0A08);
+  static const Color _slotDark = Color(0xFF16120E);
+  static const Color _warmBrass = Color(0xFFC29E5A);
+  static const Color _warmAmber = Color(0xFFD4AD62);
+  static const Color _ivoryCream = Color(0xFFEDE3D0);
 
   final AudioService _audioService = AudioService();
   final GeminiService _geminiService = GeminiService();
@@ -367,17 +370,30 @@ class _GameScreenState extends State<GameScreen> {
   }
 
   Future<void> _openSafePasscode() async {
-    final bool? unlocked = await Navigator.push<bool>(
-      context,
-      MaterialPageRoute<bool>(
-        builder: (_) => PasscodeScreen(
-          audioService: _audioService,
-          isBlindMode: _isBlindMode,
-          expectedPasscode: V2GameData.safePasscode,
-          objectName: 'Çelik Kasa',
-        ),
-      ),
-    );
+    final Route<bool> route = _isBlindMode
+        ? PageRouteBuilder<bool>(
+            opaque: true,
+            transitionDuration: Duration.zero,
+            reverseTransitionDuration: Duration.zero,
+            pageBuilder: (context, animation, secondaryAnimation) {
+              return PasscodeScreen(
+                audioService: _audioService,
+                isBlindMode: true,
+                expectedPasscode: V2GameData.safePasscode,
+                objectName: 'Çelik Kasa',
+              );
+            },
+          )
+        : MaterialPageRoute<bool>(
+            builder: (_) => PasscodeScreen(
+              audioService: _audioService,
+              isBlindMode: false,
+              expectedPasscode: V2GameData.safePasscode,
+              objectName: 'Çelik Kasa',
+            ),
+          );
+
+    final bool? unlocked = await Navigator.push<bool>(context, route);
 
     if (!mounted) return;
 
@@ -400,14 +416,28 @@ class _GameScreenState extends State<GameScreen> {
   }
 
   Future<void> _openVictoryScreen({bool useFadeTransition = false}) async {
-    final Route<String> route = useFadeTransition
+    final Route<String> route = _isBlindMode
+        ? PageRouteBuilder<String>(
+            opaque: true,
+            transitionDuration: Duration.zero,
+            reverseTransitionDuration: Duration.zero,
+            pageBuilder: (context, animation, secondaryAnimation) {
+              return VictoryScreen(
+                audioService: _audioService,
+                isBlindMode: true,
+                victoryText: V2GameData.victoryText,
+                victoryImagePath: V2GameData.victoryBgPath,
+              );
+            },
+          )
+        : useFadeTransition
         ? PageRouteBuilder<String>(
             transitionDuration: const Duration(milliseconds: 500),
             reverseTransitionDuration: const Duration(milliseconds: 350),
             pageBuilder: (context, animation, secondaryAnimation) {
               return VictoryScreen(
                 audioService: _audioService,
-                isBlindMode: _isBlindMode,
+                isBlindMode: false,
                 victoryText: V2GameData.victoryText,
                 victoryImagePath: V2GameData.victoryBgPath,
               );
@@ -426,7 +456,7 @@ class _GameScreenState extends State<GameScreen> {
         : MaterialPageRoute<String>(
             builder: (_) => VictoryScreen(
               audioService: _audioService,
-              isBlindMode: _isBlindMode,
+              isBlindMode: false,
               victoryText: V2GameData.victoryText,
               victoryImagePath: V2GameData.victoryBgPath,
             ),
@@ -819,60 +849,90 @@ class _GameScreenState extends State<GameScreen> {
     }
 
     return Scaffold(
-      backgroundColor: Colors.black,
-      body: Center(
-        child: AspectRatio(
-          aspectRatio: 9 / 16,
-          child: ClipRect(
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                IgnorePointer(
-                  ignoring: _isZoomedIn,
-                  child: ScrollConfiguration(
-                    behavior: const _RoomScrollBehavior(),
-                    child: PageView.builder(
-                      controller: _pageController,
-                      physics: _isZoomedIn
-                          ? const NeverScrollableScrollPhysics()
-                          : null,
-                      onPageChanged: _onVisualPageChanged,
-                      itemBuilder: (context, pageIndex) {
-                        final wallIndex = pageIndex % V2GameData.walls.length;
-                        final wall = V2GameData.walls[wallIndex];
-                        return _buildAnimatedWallPage(pageIndex, wall);
-                      },
-                    ),
+      backgroundColor: _barDark,
+      body: SafeArea(
+        child: Column(
+          children: [
+            _buildTopBar(),
+            Expanded(child: _buildStageArea()),
+            _buildBottomBar(),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildStageArea() {
+    return Container(
+      color: Colors.black,
+      alignment: Alignment.center,
+      child: AspectRatio(
+        aspectRatio: 9 / 16,
+        child: ClipRect(
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              IgnorePointer(
+                ignoring: _isZoomedIn,
+                child: ScrollConfiguration(
+                  behavior: const _RoomScrollBehavior(),
+                  child: PageView.builder(
+                    controller: _pageController,
+                    physics: _isZoomedIn
+                        ? const NeverScrollableScrollPhysics()
+                        : null,
+                    onPageChanged: _onVisualPageChanged,
+                    itemBuilder: (context, pageIndex) {
+                      final wallIndex = pageIndex % V2GameData.walls.length;
+                      final wall = V2GameData.walls[wallIndex];
+                      return _buildAnimatedWallPage(pageIndex, wall);
+                    },
                   ),
                 ),
-                AnimatedSwitcher(
-                  duration: const Duration(milliseconds: 300),
-                  switchInCurve: Curves.easeOutCubic,
-                  switchOutCurve: Curves.easeInCubic,
-                  transitionBuilder: (child, animation) {
-                    return FadeTransition(
-                      opacity: animation,
-                      child: ScaleTransition(
-                        scale: Tween<double>(
-                          begin: 0.96,
-                          end: 1.0,
-                        ).animate(animation),
-                        child: child,
-                      ),
-                    );
-                  },
-                  child: _isZoomedIn
-                      ? _buildCloseupScene(_currentWall)
-                      : const SizedBox.shrink(key: ValueKey('room_mode')),
+              ),
+              AnimatedSwitcher(
+                duration: const Duration(milliseconds: 300),
+                switchInCurve: Curves.easeOutCubic,
+                switchOutCurve: Curves.easeInCubic,
+                transitionBuilder: (child, animation) {
+                  return FadeTransition(
+                    opacity: animation,
+                    child: ScaleTransition(
+                      scale: Tween<double>(
+                        begin: 0.96,
+                        end: 1.0,
+                      ).animate(animation),
+                      child: child,
+                    ),
+                  );
+                },
+                child: _isZoomedIn
+                    ? _buildCloseupScene(_currentWall)
+                    : const SizedBox.shrink(key: ValueKey('room_mode')),
+              ),
+              if (!_isZoomedIn && !_isDoorOpening)
+                _buildEdgeTurnArrow(isLeft: true),
+              if (!_isZoomedIn && !_isDoorOpening)
+                _buildEdgeTurnArrow(isLeft: false),
+              if (!_isDoorOpening &&
+                  (_statusBannerText != null || _visualHintBanner != null))
+                Positioned(
+                  left: 12,
+                  right: 12,
+                  bottom: 12,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (_statusBannerText != null) _buildStatusBannerCard(),
+                      if (_statusBannerText != null &&
+                          _visualHintBanner != null)
+                        const SizedBox(height: 8),
+                      if (_visualHintBanner != null) _buildHintBannerCard(),
+                    ],
+                  ),
                 ),
-                if (!_isZoomedIn && !_isDoorOpening)
-                  _buildEdgeTurnArrow(isLeft: true),
-                if (!_isZoomedIn && !_isDoorOpening)
-                  _buildEdgeTurnArrow(isLeft: false),
-                if (!_isDoorOpening) _buildTopHud(),
-                if (!_isDoorOpening) _buildBottomOverlayStack(),
-              ],
-            ),
+            ],
           ),
         ),
       ),
@@ -955,62 +1015,81 @@ class _GameScreenState extends State<GameScreen> {
           ),
         );
       },
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: _enterZoom,
-        child: _buildWallScene(wall),
-      ),
+      child: _buildWallScene(wall),
     );
   }
 
   Widget _buildWallScene(V2Wall wall) {
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        Image.asset(
-          wall.wallImagePath,
-          fit: BoxFit.cover,
-          alignment: Alignment.center,
-          gaplessPlayback: true,
-          errorBuilder: (context, error, stackTrace) {
-            return _buildFallbackWallPreview(wall);
-          },
-        ),
-        const IgnorePointer(
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.centerLeft,
-                end: Alignment.centerRight,
-                stops: [0.0, 0.14, 0.86, 1.0],
-                colors: [
-                  Color.fromARGB(135, 4, 4, 8),
-                  Color.fromARGB(0, 4, 4, 8),
-                  Color.fromARGB(0, 4, 4, 8),
-                  Color.fromARGB(135, 4, 4, 8),
-                ],
+    final V2Hotspot? wallHotspot = V2GameData.getWallHotspot(wall.id);
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final double w = constraints.maxWidth;
+        final double h = constraints.maxHeight;
+
+        return Stack(
+          fit: StackFit.expand,
+          children: [
+            Image.asset(
+              wall.wallImagePath,
+              fit: BoxFit.cover,
+              alignment: Alignment.center,
+              gaplessPlayback: true,
+              errorBuilder: (context, error, stackTrace) {
+                return _buildFallbackWallPreview(wall);
+              },
+            ),
+            const IgnorePointer(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.centerLeft,
+                    end: Alignment.centerRight,
+                    stops: [0.0, 0.12, 0.88, 1.0],
+                    colors: [
+                      Color.fromARGB(90, 4, 4, 6),
+                      Color.fromARGB(0, 4, 4, 6),
+                      Color.fromARGB(0, 4, 4, 6),
+                      Color.fromARGB(90, 4, 4, 6),
+                    ],
+                  ),
+                ),
               ),
             ),
-          ),
-        ),
-        const IgnorePointer(
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                stops: [0.0, 0.2, 0.8, 1.0],
-                colors: [
-                  Color.fromARGB(140, 6, 6, 10),
-                  Color.fromARGB(0, 6, 6, 10),
-                  Color.fromARGB(0, 6, 6, 10),
-                  Color.fromARGB(170, 6, 6, 10),
-                ],
+            const IgnorePointer(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    stops: [0.0, 0.12, 0.88, 1.0],
+                    colors: [
+                      Color.fromARGB(65, 6, 5, 4),
+                      Color.fromARGB(0, 6, 5, 4),
+                      Color.fromARGB(0, 6, 5, 4),
+                      Color.fromARGB(75, 6, 5, 4),
+                    ],
+                  ),
+                ),
               ),
             ),
-          ),
-        ),
-      ],
+            if (wallHotspot != null)
+              Positioned(
+                left: w * wallHotspot.x,
+                top: h * wallHotspot.y,
+                width: w * wallHotspot.width,
+                height: h * wallHotspot.height,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: wall.id == _currentWall.id ? _enterZoom : null,
+                  child: _showHotspotGuides
+                      ? _buildHotspotGuide(wallHotspot)
+                      : const SizedBox.expand(),
+                ),
+              ),
+          ],
+        );
+      },
     );
   }
 
@@ -1086,12 +1165,12 @@ class _GameScreenState extends State<GameScreen> {
                       gradient: LinearGradient(
                         begin: Alignment.topCenter,
                         end: Alignment.bottomCenter,
-                        stops: [0.0, 0.18, 0.84, 1.0],
+                        stops: [0.0, 0.12, 0.88, 1.0],
                         colors: [
-                          Color.fromARGB(150, 6, 6, 10),
-                          Color.fromARGB(0, 6, 6, 10),
-                          Color.fromARGB(0, 6, 6, 10),
-                          Color.fromARGB(175, 6, 6, 10),
+                          Color.fromARGB(60, 6, 5, 4),
+                          Color.fromARGB(0, 6, 5, 4),
+                          Color.fromARGB(0, 6, 5, 4),
+                          Color.fromARGB(75, 6, 5, 4),
                         ],
                       ),
                     ),
@@ -1126,33 +1205,27 @@ class _GameScreenState extends State<GameScreen> {
       children: [
         _buildFallbackWallPreview(wall),
         Positioned(
-          top: 86,
+          top: 16,
           left: 16,
           right: 16,
-          child: SafeArea(
-            bottom: false,
-            child: Center(
-              child: Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 14,
-                  vertical: 6,
+          child: Center(
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+              decoration: BoxDecoration(
+                color: const Color.fromARGB(210, 14, 11, 9),
+                borderRadius: BorderRadius.circular(6),
+                border: Border.all(
+                  color: const Color.fromARGB(140, 194, 158, 90),
+                  width: 0.9,
                 ),
-                decoration: BoxDecoration(
-                  color: const Color.fromARGB(210, 14, 12, 20),
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(
-                    color: const Color.fromARGB(175, 212, 175, 55),
-                    width: 1,
-                  ),
-                ),
-                child: Text(
-                  stateLabel,
-                  style: const TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    letterSpacing: 0.6,
-                    color: _antiqueGold,
-                  ),
+              ),
+              child: Text(
+                stateLabel,
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w500,
+                  letterSpacing: 0.6,
+                  color: _warmBrass,
                 ),
               ),
             ),
@@ -1165,11 +1238,11 @@ class _GameScreenState extends State<GameScreen> {
   Widget _buildHotspotGuide(V2Hotspot hs) {
     return Container(
       decoration: BoxDecoration(
-        color: const Color.fromARGB(48, 212, 175, 55),
-        borderRadius: BorderRadius.circular(12),
+        color: const Color.fromARGB(48, 194, 158, 90),
+        borderRadius: BorderRadius.circular(8),
         border: Border.all(
-          color: const Color.fromARGB(185, 212, 175, 55),
-          width: 1.4,
+          color: const Color.fromARGB(180, 194, 158, 90),
+          width: 1.2,
         ),
       ),
       alignment: Alignment.center,
@@ -1177,8 +1250,8 @@ class _GameScreenState extends State<GameScreen> {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
         decoration: BoxDecoration(
-          color: const Color.fromARGB(200, 10, 10, 16),
-          borderRadius: BorderRadius.circular(8),
+          color: const Color.fromARGB(200, 12, 10, 8),
+          borderRadius: BorderRadius.circular(4),
         ),
         child: Text(
           hs.name,
@@ -1187,7 +1260,7 @@ class _GameScreenState extends State<GameScreen> {
           overflow: TextOverflow.ellipsis,
           style: const TextStyle(
             fontSize: 11.5,
-            fontWeight: FontWeight.w600,
+            fontWeight: FontWeight.w500,
             color: _ivoryCream,
           ),
         ),
@@ -1205,10 +1278,10 @@ class _GameScreenState extends State<GameScreen> {
           alignment: Alignment.center,
           gaplessPlayback: true,
           errorBuilder: (context, error, stackTrace) {
-            return const ColoredBox(color: Color(0xFF14121C));
+            return const ColoredBox(color: Color(0xFF14110E));
           },
         ),
-        const ColoredBox(color: Color.fromARGB(165, 8, 8, 14)),
+        const ColoredBox(color: Color.fromARGB(165, 8, 7, 6)),
         Center(
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 32.0),
@@ -1216,21 +1289,21 @@ class _GameScreenState extends State<GameScreen> {
               aspectRatio: 1,
               child: Container(
                 decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(20),
+                  borderRadius: BorderRadius.circular(8),
                   border: Border.all(
-                    color: const Color.fromARGB(140, 212, 175, 55),
-                    width: 1.3,
+                    color: const Color.fromARGB(120, 194, 158, 90),
+                    width: 1.0,
                   ),
                   boxShadow: const [
                     BoxShadow(
                       color: Color.fromARGB(190, 0, 0, 0),
-                      blurRadius: 28,
-                      offset: Offset(0, 12),
+                      blurRadius: 24,
+                      offset: Offset(0, 10),
                     ),
                   ],
                 ),
                 child: ClipRRect(
-                  borderRadius: BorderRadius.circular(18.5),
+                  borderRadius: BorderRadius.circular(7),
                   child: Image.asset(
                     wall.fallbackImagePath,
                     fit: BoxFit.cover,
@@ -1242,7 +1315,7 @@ class _GameScreenState extends State<GameScreen> {
                           gradient: LinearGradient(
                             begin: Alignment.topLeft,
                             end: Alignment.bottomRight,
-                            colors: [Color(0xFF231F2B), Color(0xFF121018)],
+                            colors: [Color(0xFF1E1A15), Color(0xFF100D0B)],
                           ),
                         ),
                         child: Column(
@@ -1250,16 +1323,17 @@ class _GameScreenState extends State<GameScreen> {
                           children: [
                             Icon(
                               _iconForWall(wall.id),
-                              size: 64,
-                              color: _antiqueGold,
+                              size: 58,
+                              color: _warmBrass,
                             ),
                             const SizedBox(height: 14),
                             Text(
                               wall.name,
                               textAlign: TextAlign.center,
                               style: const TextStyle(
-                                fontSize: 20,
-                                fontWeight: FontWeight.w600,
+                                fontFamily: 'serif',
+                                fontSize: 19,
+                                fontWeight: FontWeight.w500,
                                 color: _ivoryCream,
                               ),
                             ),
@@ -1277,43 +1351,43 @@ class _GameScreenState extends State<GameScreen> {
     );
   }
 
-  Widget _buildTopHud() {
-    return Positioned(
-      top: 0,
-      left: 0,
-      right: 0,
-      child: DecoratedBox(
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [
-              Color.fromARGB(215, 6, 6, 12),
-              Color.fromARGB(120, 6, 6, 12),
-              Color.fromARGB(0, 6, 6, 12),
-            ],
+  Widget _buildTopBar() {
+    return Container(
+      height: 54,
+      decoration: const BoxDecoration(
+        color: _barDark,
+        border: Border(
+          bottom: BorderSide(
+            color: Color.fromARGB(90, 162, 130, 74),
+            width: 0.5,
           ),
         ),
-        child: SafeArea(
-          bottom: false,
+      ),
+      child: IgnorePointer(
+        ignoring: _isDoorOpening,
+        child: AnimatedOpacity(
+          opacity: _isDoorOpening ? 0.0 : 1.0,
+          duration: const Duration(milliseconds: 320),
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(8.0, 6.0, 8.0, 16.0),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
+            padding: const EdgeInsets.symmetric(horizontal: 4.0),
+            child: Stack(
+              alignment: Alignment.center,
               children: [
-                if (_isZoomedIn)
-                  const SizedBox(width: 48)
-                else
-                  IconButton(
-                    tooltip: 'Ana Menüye Dön',
-                    onPressed: () => Navigator.pop(context),
-                    icon: const Icon(
-                      Icons.arrow_back_ios_new_rounded,
-                      size: 20,
-                      color: _ivoryCream,
+                if (!_isZoomedIn)
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: IconButton(
+                      tooltip: 'Ana Menüye Dön',
+                      onPressed: () => Navigator.pop(context),
+                      icon: const Icon(
+                        Icons.arrow_back_ios_new_rounded,
+                        size: 18,
+                        color: Color.fromARGB(215, 237, 227, 208),
+                      ),
                     ),
                   ),
-                Expanded(
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 88.0),
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -1324,19 +1398,13 @@ class _GameScreenState extends State<GameScreen> {
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
                           fontFamily: 'serif',
-                          fontSize: 17,
-                          fontWeight: FontWeight.w600,
-                          letterSpacing: 1.2,
+                          fontSize: 16,
+                          fontWeight: FontWeight.w500,
+                          letterSpacing: 1.3,
                           color: _ivoryCream,
-                          shadows: [
-                            Shadow(
-                              color: Color.fromARGB(200, 0, 0, 0),
-                              blurRadius: 8,
-                            ),
-                          ],
                         ),
                       ),
-                      const SizedBox(height: 6),
+                      const SizedBox(height: 5),
                       if (!_isZoomedIn)
                         Row(
                           mainAxisAlignment: MainAxisAlignment.center,
@@ -1347,56 +1415,74 @@ class _GameScreenState extends State<GameScreen> {
                             return AnimatedContainer(
                               duration: const Duration(milliseconds: 220),
                               margin: const EdgeInsets.symmetric(
-                                horizontal: 3.5,
+                                horizontal: 3.0,
                               ),
-                              width: isActive ? 18 : 6,
-                              height: 6,
+                              width: isActive ? 16 : 6,
+                              height: 2.2,
                               decoration: BoxDecoration(
                                 color: isActive
-                                    ? _antiqueGold
-                                    : const Color.fromARGB(115, 243, 234, 216),
-                                borderRadius: BorderRadius.circular(4),
+                                    ? _warmBrass
+                                    : const Color.fromARGB(68, 237, 227, 208),
+                                borderRadius: BorderRadius.circular(1.5),
                               ),
                             );
                           }),
                         )
                       else
                         const Text(
-                          'Yakın İnceleme',
+                          'YAKIN İNCELEME',
                           style: TextStyle(
-                            fontSize: 11,
-                            letterSpacing: 1.4,
-                            color: Color.fromARGB(200, 212, 175, 55),
+                            fontSize: 9.5,
+                            letterSpacing: 2.0,
+                            color: Color.fromARGB(165, 194, 158, 90),
                           ),
                         ),
                     ],
                   ),
                 ),
-                IconButton(
-                  tooltip: 'İpucu Al',
-                  onPressed: _isHintLoading ? null : _requestHint,
-                  icon: _isHintLoading
-                      ? const SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: _antiqueGold,
-                          ),
-                        )
-                      : const Icon(
-                          Icons.lightbulb_outline,
-                          size: 22,
-                          color: _antiqueGold,
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      IconButton(
+                        tooltip: 'İpucu Al',
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints(
+                          minWidth: 40,
+                          minHeight: 40,
                         ),
-                ),
-                IconButton(
-                  tooltip: 'Görme Engelli Modu',
-                  onPressed: _enterBlindModeFromHud,
-                  icon: const Icon(
-                    Icons.visibility_off_outlined,
-                    size: 22,
-                    color: _ivoryCream,
+                        onPressed: _isHintLoading ? null : _requestHint,
+                        icon: _isHintLoading
+                            ? const SizedBox(
+                                width: 16,
+                                height: 16,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 1.8,
+                                  color: _warmBrass,
+                                ),
+                              )
+                            : const Icon(
+                                Icons.lightbulb_outline,
+                                size: 20,
+                                color: _warmBrass,
+                              ),
+                      ),
+                      IconButton(
+                        tooltip: 'Görme Engelli Modu',
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints(
+                          minWidth: 40,
+                          minHeight: 40,
+                        ),
+                        onPressed: _enterBlindModeFromHud,
+                        icon: const Icon(
+                          Icons.visibility_off_outlined,
+                          size: 20,
+                          color: Color.fromARGB(200, 237, 227, 208),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ],
@@ -1410,25 +1496,21 @@ class _GameScreenState extends State<GameScreen> {
   Widget _buildEdgeTurnArrow({required bool isLeft}) {
     return Align(
       alignment: isLeft ? Alignment.centerLeft : Alignment.centerRight,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 6.0),
-        child: Material(
-          color: const Color.fromARGB(110, 10, 10, 16),
-          shape: const CircleBorder(
-            side: BorderSide(color: Color.fromARGB(90, 212, 175, 55), width: 1),
-          ),
-          child: InkWell(
-            customBorder: const CircleBorder(),
-            onTap: () => _turnVisualWall(isLeft ? -1 : 1),
-            child: Padding(
-              padding: const EdgeInsets.all(8.0),
-              child: Icon(
-                isLeft
-                    ? Icons.chevron_left_rounded
-                    : Icons.chevron_right_rounded,
-                size: 26,
-                color: const Color.fromARGB(215, 243, 234, 216),
-              ),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => _turnVisualWall(isLeft ? -1 : 1),
+        child: SizedBox(
+          width: 40,
+          height: 76,
+          child: Center(
+            child: Icon(
+              isLeft ? Icons.chevron_left_rounded : Icons.chevron_right_rounded,
+              size: 30,
+              color: const Color.fromARGB(195, 237, 227, 208),
+              shadows: const [
+                Shadow(color: Color.fromARGB(210, 0, 0, 0), blurRadius: 10),
+                Shadow(color: Color.fromARGB(150, 0, 0, 0), blurRadius: 3),
+              ],
             ),
           ),
         ),
@@ -1436,92 +1518,68 @@ class _GameScreenState extends State<GameScreen> {
     );
   }
 
-  Widget _buildBottomOverlayStack() {
+  Widget _buildBottomBar() {
     final V2Item? selectedItem = _selectedItemId == null
         ? null
         : V2GameData.getItemById(_selectedItemId!);
 
-    return Positioned(
-      left: 0,
-      right: 0,
-      bottom: 0,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (_statusBannerText != null)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(18, 0, 18, 10),
-              child: _buildStatusBannerCard(),
-            ),
-          if (_visualHintBanner != null)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
-              child: _buildHintBannerCard(),
-            ),
-          if (_isZoomedIn)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 10),
-              child: Center(child: _buildReturnToRoomButton()),
-            ),
-          if (selectedItem != null)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: Center(
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 5,
-                  ),
-                  decoration: BoxDecoration(
-                    color: const Color.fromARGB(220, 16, 14, 22),
-                    borderRadius: BorderRadius.circular(18),
-                    border: Border.all(
-                      color: const Color.fromARGB(185, 212, 175, 55),
-                      width: 1,
-                    ),
-                  ),
-                  child: Text(
-                    'Seçili: ${selectedItem.name}',
-                    style: const TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      letterSpacing: 0.4,
-                      color: _antiqueGold,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          _buildInventoryBar(),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildInventoryBar() {
     return Container(
+      height: 76,
       decoration: const BoxDecoration(
-        color: Color.fromARGB(215, 10, 10, 15),
+        color: _barDark,
         border: Border(
-          top: BorderSide(color: Color.fromARGB(135, 212, 175, 55), width: 1),
+          top: BorderSide(color: Color.fromARGB(90, 162, 130, 74), width: 0.5),
         ),
       ),
-      child: SafeArea(
-        top: false,
-        child: SizedBox(
-          height: 74,
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: List.generate(4, (slotIndex) {
-              final V2Item? item = slotIndex < _inventoryIds.length
-                  ? V2GameData.getItemById(_inventoryIds[slotIndex])
-                  : null;
-              return Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 6.0),
-                child: _buildInventorySlot(item),
-              );
-            }),
+      child: IgnorePointer(
+        ignoring: _isDoorOpening,
+        child: AnimatedOpacity(
+          opacity: _isDoorOpening ? 0.0 : 1.0,
+          duration: const Duration(milliseconds: 320),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12.0),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      if (_isZoomedIn) ...[
+                        _buildReturnToRoomButton(),
+                        const SizedBox(width: 12),
+                      ],
+                      ...List.generate(4, (slotIndex) {
+                        final V2Item? item = slotIndex < _inventoryIds.length
+                            ? V2GameData.getItemById(_inventoryIds[slotIndex])
+                            : null;
+                        return Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 4.5),
+                          child: _buildInventorySlot(item),
+                        );
+                      }),
+                    ],
+                  ),
+                ),
+                if (selectedItem != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4.0),
+                    child: Text(
+                      'Seçili: ${selectedItem.name}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w500,
+                        letterSpacing: 0.4,
+                        color: _warmAmber,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
           ),
         ),
       ),
@@ -1536,27 +1594,28 @@ class _GameScreenState extends State<GameScreen> {
       onTap: item == null ? null : () => _onInventorySlotTap(item),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 180),
-        width: 52,
-        height: 52,
+        width: 48,
+        height: 48,
         decoration: BoxDecoration(
           color: isSelected
-              ? const Color.fromARGB(85, 212, 175, 55)
-              : const Color.fromARGB(150, 20, 18, 28),
-          borderRadius: BorderRadius.circular(12),
+              ? const Color.fromARGB(45, 212, 173, 98)
+              : item != null
+              ? _slotDark
+              : const Color(0xFF120F0C),
+          borderRadius: BorderRadius.circular(6),
           border: Border.all(
             color: isSelected
-                ? _antiqueGold
+                ? _warmAmber
                 : item != null
-                ? const Color.fromARGB(130, 212, 175, 55)
-                : const Color.fromARGB(60, 243, 234, 216),
-            width: isSelected ? 2.0 : 1.0,
+                ? const Color.fromARGB(115, 194, 158, 90)
+                : const Color.fromARGB(48, 194, 158, 90),
+            width: isSelected ? 1.5 : 1.0,
           ),
           boxShadow: isSelected
               ? const [
                   BoxShadow(
-                    color: Color.fromARGB(115, 212, 175, 55),
-                    blurRadius: 10,
-                    spreadRadius: 0.5,
+                    color: Color.fromARGB(55, 212, 173, 98),
+                    blurRadius: 6,
                   ),
                 ]
               : null,
@@ -1566,25 +1625,35 @@ class _GameScreenState extends State<GameScreen> {
             : Tooltip(
                 message: item.name,
                 child: ClipRRect(
-                  borderRadius: BorderRadius.circular(10),
-                  child: Image.asset(
-                    item.iconPath,
-                    fit: BoxFit.cover,
-                    width: double.infinity,
-                    height: double.infinity,
-                    gaplessPlayback: true,
-                    errorBuilder: (context, error, stackTrace) {
-                      final bool isBrass = item.id == V2GameData.itemBrassKey;
-                      return Center(
-                        child: Icon(
-                          isBrass ? Icons.vpn_key_outlined : Icons.key,
-                          size: 26,
-                          color: isBrass
-                              ? _antiqueGold
-                              : const Color(0xFFC4CCD4),
+                  borderRadius: BorderRadius.circular(5),
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      Image.asset(
+                        item.iconPath,
+                        fit: BoxFit.cover,
+                        width: double.infinity,
+                        height: double.infinity,
+                        gaplessPlayback: true,
+                        errorBuilder: (context, error, stackTrace) {
+                          final bool isBrass =
+                              item.id == V2GameData.itemBrassKey;
+                          return Center(
+                            child: Icon(
+                              isBrass ? Icons.vpn_key_outlined : Icons.key,
+                              size: 24,
+                              color: isBrass
+                                  ? _warmBrass
+                                  : const Color(0xFFC4CCD4),
+                            ),
+                          );
+                        },
+                      ),
+                      if (isSelected)
+                        const ColoredBox(
+                          color: Color.fromARGB(32, 212, 173, 98),
                         ),
-                      );
-                    },
+                    ],
                   ),
                 ),
               ),
@@ -1594,32 +1663,42 @@ class _GameScreenState extends State<GameScreen> {
 
   Widget _buildReturnToRoomButton() {
     return Material(
-      color: const Color.fromARGB(215, 14, 12, 20),
-      shape: const StadiumBorder(
-        side: BorderSide(color: Color.fromARGB(175, 212, 175, 55), width: 1.2),
+      color: _slotDark,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(6),
+        side: const BorderSide(
+          color: Color.fromARGB(130, 194, 158, 90),
+          width: 1.0,
+        ),
       ),
-      elevation: 8,
-      shadowColor: const Color.fromARGB(180, 0, 0, 0),
       child: InkWell(
-        customBorder: const StadiumBorder(),
+        borderRadius: BorderRadius.circular(6),
+        splashColor: const Color.fromARGB(40, 194, 158, 90),
         onTap: _exitZoom,
-        child: const Padding(
-          padding: EdgeInsets.symmetric(horizontal: 20, vertical: 11),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(Icons.keyboard_arrow_down, size: 22, color: _antiqueGold),
-              SizedBox(width: 6),
-              Text(
-                'Odaya Dön',
-                style: TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w600,
-                  letterSpacing: 0.8,
-                  color: _ivoryCream,
+        child: const SizedBox(
+          height: 48,
+          child: Padding(
+            padding: EdgeInsets.symmetric(horizontal: 12),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.keyboard_arrow_down_rounded,
+                  size: 19,
+                  color: _warmBrass,
                 ),
-              ),
-            ],
+                SizedBox(width: 4),
+                Text(
+                  'Odaya Dön',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w500,
+                    letterSpacing: 0.4,
+                    color: _ivoryCream,
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -1630,19 +1709,19 @@ class _GameScreenState extends State<GameScreen> {
     return GestureDetector(
       onTap: () => setState(() => _statusBannerText = null),
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
         decoration: BoxDecoration(
-          color: const Color.fromARGB(220, 14, 12, 20),
-          borderRadius: BorderRadius.circular(14),
+          color: const Color.fromARGB(225, 14, 11, 9),
+          borderRadius: BorderRadius.circular(6),
           border: Border.all(
-            color: const Color.fromARGB(155, 212, 175, 55),
-            width: 1.1,
+            color: const Color.fromARGB(120, 194, 158, 90),
+            width: 0.9,
           ),
           boxShadow: const [
             BoxShadow(
               color: Color.fromARGB(185, 0, 0, 0),
-              blurRadius: 16,
-              offset: Offset(0, 6),
+              blurRadius: 14,
+              offset: Offset(0, 4),
             ),
           ],
         ),
@@ -1661,19 +1740,19 @@ class _GameScreenState extends State<GameScreen> {
 
   Widget _buildHintBannerCard() {
     return Container(
-      padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
+      padding: const EdgeInsets.fromLTRB(14, 11, 6, 11),
       decoration: BoxDecoration(
-        color: const Color.fromARGB(220, 14, 12, 20),
-        borderRadius: BorderRadius.circular(14),
+        color: const Color.fromARGB(225, 14, 11, 9),
+        borderRadius: BorderRadius.circular(6),
         border: Border.all(
-          color: const Color.fromARGB(150, 212, 175, 55),
-          width: 1.2,
+          color: const Color.fromARGB(120, 194, 158, 90),
+          width: 0.9,
         ),
         boxShadow: const [
           BoxShadow(
             color: Color.fromARGB(180, 0, 0, 0),
-            blurRadius: 16,
-            offset: Offset(0, 6),
+            blurRadius: 14,
+            offset: Offset(0, 4),
           ),
         ],
       ),
@@ -1684,8 +1763,8 @@ class _GameScreenState extends State<GameScreen> {
             padding: EdgeInsets.only(top: 2),
             child: Icon(
               Icons.lightbulb_outline,
-              size: 18,
-              color: _antiqueGold,
+              size: 17,
+              color: _warmBrass,
             ),
           ),
           const SizedBox(width: 10),
@@ -1702,12 +1781,12 @@ class _GameScreenState extends State<GameScreen> {
           IconButton(
             tooltip: 'Kapat',
             padding: EdgeInsets.zero,
-            constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+            constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
             onPressed: () => setState(() => _visualHintBanner = null),
             icon: const Icon(
               Icons.close_rounded,
-              size: 18,
-              color: Color.fromARGB(180, 243, 234, 216),
+              size: 17,
+              color: Color.fromARGB(170, 237, 227, 208),
             ),
           ),
         ],

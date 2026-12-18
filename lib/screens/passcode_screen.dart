@@ -21,6 +21,12 @@ class PasscodeScreen extends StatefulWidget {
 }
 
 class _PasscodeScreenState extends State<PasscodeScreen> {
+  static const Color _bgDark = Color(0xFF0C0A08);
+  static const Color _surfaceDark = Color(0xFF16120E);
+  static const Color _warmBrass = Color(0xFFC29E5A);
+  static const Color _ivoryCream = Color(0xFFEDE3D0);
+  static const Color _mutedCrimson = Color(0xFFC96F65);
+
   String _enteredCode = '';
   int _currentDigit = 0;
   String _statusMessage = '4 haneli şifreyi gir.';
@@ -163,48 +169,66 @@ class _PasscodeScreenState extends State<PasscodeScreen> {
     }
 
     return Scaffold(
-      backgroundColor: const Color(0xFF1A1A1A),
+      backgroundColor: _bgDark,
       body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(20.0),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _buildVisualHeader(),
-              const SizedBox(height: 20),
-              Expanded(
-                child: Column(
-                  children: _visualKeypadRows.map((row) {
-                    return Expanded(
-                      child: Row(
-                        children: row.map((label) {
-                          return Expanded(
-                            child: _buildVisualKey(label),
-                          );
-                        }).toList(),
-                      ),
-                    );
-                  }).toList(),
-                ),
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 380),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: 24.0,
+                vertical: 20.0,
               ),
-              const SizedBox(height: 12),
-              OutlinedButton.icon(
-                onPressed: _onVisualCancelTap,
-                style: OutlinedButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(vertical: 14),
-                  foregroundColor: Colors.white70,
-                  side: const BorderSide(color: Colors.white30),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const SizedBox(height: 8),
+                  _buildVisualHeader(),
+                  const SizedBox(height: 24),
+                  Expanded(
+                    child: Column(
+                      children: _visualKeypadRows.map((row) {
+                        return Expanded(
+                          child: Row(
+                            children: row.map((label) {
+                              return Expanded(
+                                child: _buildVisualKey(label),
+                              );
+                            }).toList(),
+                          ),
+                        );
+                      }).toList(),
+                    ),
                   ),
-                ),
-                icon: const Icon(Icons.close, size: 20),
-                label: const Text(
-                  'İptal',
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
-                ),
+                  const SizedBox(height: 16),
+                  OutlinedButton(
+                    onPressed: _onVisualCancelTap,
+                    style: OutlinedButton.styleFrom(
+                      backgroundColor: _surfaceDark,
+                      foregroundColor: _ivoryCream,
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                      side: const BorderSide(
+                        color: Color.fromARGB(105, 194, 158, 90),
+                        width: 0.9,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(5),
+                      ),
+                    ),
+                    child: const Text(
+                      'İptal',
+                      style: TextStyle(
+                        fontFamily: 'serif',
+                        fontSize: 15,
+                        fontWeight: FontWeight.w500,
+                        letterSpacing: 1.6,
+                        color: _ivoryCream,
+                      ),
+                    ),
+                  ),
+                ],
               ),
-            ],
+            ),
           ),
         ),
       ),
@@ -213,64 +237,74 @@ class _PasscodeScreenState extends State<PasscodeScreen> {
 
   Widget _buildVisualHeader() {
     final codeLength = widget.expectedPasscode.length;
+    final bool isWrong = _statusMessage == V2GameData.fbSafeWrongCode;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(
-          '${widget.objectName} - Şifre',
+          widget.objectName,
           textAlign: TextAlign.center,
           style: const TextStyle(
-            fontSize: 20,
-            fontWeight: FontWeight.bold,
-            color: Colors.amber,
+            fontFamily: 'serif',
+            fontSize: 21,
+            fontWeight: FontWeight.w500,
+            letterSpacing: 1.8,
+            color: _ivoryCream,
           ),
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: 10),
+        Center(
+          child: Container(
+            width: 36,
+            height: 0.8,
+            color: const Color.fromARGB(120, 194, 158, 90),
+          ),
+        ),
+        const SizedBox(height: 20),
         Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: List.generate(codeLength, (index) {
             final hasDigit = index < _enteredCode.length;
             return Container(
-              width: 56,
-              height: 60,
+              width: 52,
+              height: 58,
               margin: const EdgeInsets.symmetric(horizontal: 6),
               decoration: BoxDecoration(
-                color: const Color(0xFF242424),
-                borderRadius: BorderRadius.circular(12),
+                color: _surfaceDark,
+                borderRadius: BorderRadius.circular(6),
                 border: Border.all(
-                  color: hasDigit ? Colors.amber : Colors.white24,
-                  width: 1.5,
+                  color: hasDigit
+                      ? _warmBrass
+                      : const Color.fromARGB(75, 194, 158, 90),
+                  width: hasDigit ? 1.3 : 0.9,
                 ),
               ),
               alignment: Alignment.center,
               child: Text(
-                hasDigit ? _enteredCode[index] : '-',
+                hasDigit ? _enteredCode[index] : '·',
                 style: TextStyle(
-                  fontSize: 26,
-                  fontWeight: FontWeight.bold,
-                  color: hasDigit ? Colors.white : Colors.white30,
+                  fontFamily: 'serif',
+                  fontSize: 25,
+                  fontWeight: FontWeight.w600,
+                  color: hasDigit
+                      ? _ivoryCream
+                      : const Color.fromARGB(95, 237, 227, 208),
                 ),
               ),
             );
           }),
         ),
-        const SizedBox(height: 12),
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-          decoration: BoxDecoration(
-            color: Colors.black45,
-            borderRadius: BorderRadius.circular(10),
-          ),
-          child: Text(
-            _statusMessage,
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: 14,
-              color: _statusMessage == V2GameData.fbSafeWrongCode
-                  ? Colors.redAccent
-                  : Colors.white70,
-            ),
+        const SizedBox(height: 14),
+        Text(
+          _statusMessage,
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            fontSize: 13,
+            letterSpacing: 0.3,
+            color: isWrong
+                ? _mutedCrimson
+                : const Color.fromARGB(155, 237, 227, 208),
           ),
         ),
       ],
@@ -285,19 +319,23 @@ class _PasscodeScreenState extends State<PasscodeScreen> {
     final bool isDelete = label == 'Sil';
 
     return Padding(
-      padding: const EdgeInsets.all(6.0),
+      padding: const EdgeInsets.all(5.0),
       child: Material(
-        color: isDelete ? const Color(0xFF352020) : const Color(0xFF262626),
-        borderRadius: BorderRadius.circular(14),
+        color: isDelete ? const Color(0xFF1F1312) : _surfaceDark,
+        borderRadius: BorderRadius.circular(6),
         child: InkWell(
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(6),
+          splashColor: const Color.fromARGB(40, 194, 158, 90),
+          highlightColor: const Color.fromARGB(25, 194, 158, 90),
           onTap: isDelete ? _onVisualDeleteTap : () => _onVisualDigitTap(label),
           child: Container(
             decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(14),
+              borderRadius: BorderRadius.circular(6),
               border: Border.all(
-                color: isDelete ? Colors.redAccent : Colors.white24,
-                width: 1.2,
+                color: isDelete
+                    ? const Color.fromARGB(105, 201, 111, 101)
+                    : const Color.fromARGB(68, 194, 158, 90),
+                width: 0.9,
               ),
             ),
             alignment: Alignment.center,
@@ -307,16 +345,17 @@ class _PasscodeScreenState extends State<PasscodeScreen> {
                     children: [
                       Icon(
                         Icons.backspace_outlined,
-                        color: Colors.redAccent,
-                        size: 20,
+                        color: _mutedCrimson,
+                        size: 18,
                       ),
                       SizedBox(width: 6),
                       Text(
                         'Sil',
                         style: TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.bold,
-                          color: Colors.redAccent,
+                          fontSize: 15.5,
+                          fontWeight: FontWeight.w500,
+                          letterSpacing: 0.6,
+                          color: _mutedCrimson,
                         ),
                       ),
                     ],
@@ -324,9 +363,10 @@ class _PasscodeScreenState extends State<PasscodeScreen> {
                 : Text(
                     label,
                     style: const TextStyle(
-                      fontSize: 28,
-                      fontWeight: FontWeight.bold,
-                      color: Colors.white,
+                      fontFamily: 'serif',
+                      fontSize: 26,
+                      fontWeight: FontWeight.w500,
+                      color: _ivoryCream,
                     ),
                   ),
           ),
