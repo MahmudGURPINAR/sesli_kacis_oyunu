@@ -301,6 +301,17 @@ class _HomeScreenState extends State<HomeScreen>
               color: Color.fromARGB(135, 237, 227, 208),
             ),
           ),
+          const SizedBox(height: 10),
+          const Text(
+            'Sürüm: Demo v2.21.16',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w400,
+              letterSpacing: 0.8,
+              color: Color.fromARGB(120, 214, 199, 173),
+            ),
+          ),
           const SizedBox(height: 4),
         ],
       ),
