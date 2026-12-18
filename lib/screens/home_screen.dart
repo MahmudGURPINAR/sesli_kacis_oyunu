@@ -68,6 +68,13 @@ class _HomeScreenState extends State<HomeScreen>
     }
   }
 
+  void _syncBlindModeFromGame(bool isBlindMode) {
+    if (!mounted || _isBlindMode == isBlindMode) return;
+    setState(() {
+      _isBlindMode = isBlindMode;
+    });
+  }
+
   Future<void> _startGame({required bool isBlindMode}) async {
     if (_isNavigating) return;
     _isNavigating = true;
@@ -82,11 +89,17 @@ class _HomeScreenState extends State<HomeScreen>
             transitionDuration: Duration.zero,
             reverseTransitionDuration: Duration.zero,
             pageBuilder: (context, animation, secondaryAnimation) {
-              return const GameScreen(initialBlindMode: true);
+              return GameScreen(
+                initialBlindMode: true,
+                onBlindModeChanged: _syncBlindModeFromGame,
+              );
             },
           )
         : MaterialPageRoute<void>(
-            builder: (_) => const GameScreen(initialBlindMode: false),
+            builder: (_) => GameScreen(
+              initialBlindMode: false,
+              onBlindModeChanged: _syncBlindModeFromGame,
+            ),
           );
 
     await Navigator.push(context, route);
@@ -303,7 +316,7 @@ class _HomeScreenState extends State<HomeScreen>
           ),
           const SizedBox(height: 10),
           const Text(
-            'Sürüm: Demo v2.21.16',
+            'Sürüm: Demo v2.22.16',
             textAlign: TextAlign.center,
             style: TextStyle(
               fontSize: 11,

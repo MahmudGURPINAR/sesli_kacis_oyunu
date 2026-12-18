@@ -67,7 +67,7 @@ class _VictoryScreenState extends State<VictoryScreen> {
     final imagePath = widget.victoryImagePath;
 
     return Scaffold(
-      backgroundColor: const Color(0xFF1A1A1A),
+      backgroundColor: Colors.black,
       body: Stack(
         fit: StackFit.expand,
         children: [
@@ -76,6 +76,7 @@ class _VictoryScreenState extends State<VictoryScreen> {
               imagePath,
               fit: BoxFit.cover,
               alignment: Alignment.center,
+              gaplessPlayback: true,
               errorBuilder: (context, error, stackTrace) {
                 return _buildFallbackBackground();
               },

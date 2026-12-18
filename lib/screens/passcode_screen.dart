@@ -30,6 +30,7 @@ class _PasscodeScreenState extends State<PasscodeScreen> {
   String _enteredCode = '';
   int _currentDigit = 0;
   String _statusMessage = '4 haneli şifreyi gir.';
+  bool _isClosing = false;
 
   static const List<List<String?>> _visualKeypadRows = [
     ['1', '2', '3'],
@@ -45,9 +46,21 @@ class _PasscodeScreenState extends State<PasscodeScreen> {
       widget.audioService.speak(
         '${widget.objectName} şifre ekranı açıldı. 1. hane. '
         'Rakam değiştirmek için sağa veya sola kaydır, seçmek için çift tıkla, '
-        'çıkmak için uzun bas. Şu anki rakam 0',
+        'çıkmak için uzun bas. Geri çıkmak için aşağı kaydır. Şu anki rakam 0',
       );
     }
+  }
+
+  void _exitPasscode() {
+    if (_isClosing) return;
+    _isClosing = true;
+    Navigator.pop(context, false);
+  }
+
+  void _succeedPasscode() {
+    if (_isClosing) return;
+    _isClosing = true;
+    Navigator.pop(context, true);
   }
 
   // --- Standart Görsel Mod (Tek Tık) ---
@@ -67,7 +80,7 @@ class _PasscodeScreenState extends State<PasscodeScreen> {
     }
 
     if (updatedCode == widget.expectedPasscode) {
-      Navigator.pop(context, true);
+      _succeedPasscode();
       return;
     }
 
@@ -90,7 +103,7 @@ class _PasscodeScreenState extends State<PasscodeScreen> {
   }
 
   void _onVisualCancelTap() {
-    Navigator.pop(context, false);
+    _exitPasscode();
   }
 
   // --- Görme Engelli Modu (Siyah Ekran / Kaydır + Çift Tık) ---
@@ -108,6 +121,13 @@ class _PasscodeScreenState extends State<PasscodeScreen> {
     });
     widget.audioService.playEffect(V2GameData.sfxDialClick);
     widget.audioService.speak('$_currentDigit');
+  }
+
+  void _onBlindVerticalDragEnd(DragEndDetails details) {
+    final double velocity = details.primaryVelocity ?? 0;
+    if (velocity > 200) {
+      _exitPasscode();
+    }
   }
 
   void _onBlindSingleTap() {
@@ -134,7 +154,7 @@ class _PasscodeScreenState extends State<PasscodeScreen> {
     }
 
     if (updatedCode == widget.expectedPasscode) {
-      Navigator.pop(context, true);
+      _succeedPasscode();
       return;
     }
 
@@ -149,89 +169,101 @@ class _PasscodeScreenState extends State<PasscodeScreen> {
   }
 
   void _onBlindLongPress() {
-    Navigator.pop(context, false);
+    _exitPasscode();
   }
 
   @override
   Widget build(BuildContext context) {
-    if (widget.isBlindMode) {
-      return Scaffold(
-        backgroundColor: Colors.black,
-        body: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onHorizontalDragEnd: _onBlindSwipe,
-          onTap: _onBlindSingleTap,
-          onDoubleTap: _onBlindDoubleTap,
-          onLongPress: _onBlindLongPress,
-          child: const SizedBox.expand(),
-        ),
-      );
-    }
-
-    return Scaffold(
-      backgroundColor: _bgDark,
-      body: SafeArea(
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 380),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: 24.0,
-                vertical: 20.0,
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  const SizedBox(height: 8),
-                  _buildVisualHeader(),
-                  const SizedBox(height: 24),
-                  Expanded(
+    final Widget content = widget.isBlindMode
+        ? Scaffold(
+            backgroundColor: Colors.black,
+            body: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onHorizontalDragEnd: _onBlindSwipe,
+              onVerticalDragEnd: _onBlindVerticalDragEnd,
+              onTap: _onBlindSingleTap,
+              onDoubleTap: _onBlindDoubleTap,
+              onLongPress: _onBlindLongPress,
+              child: const SizedBox.expand(),
+            ),
+          )
+        : Scaffold(
+            backgroundColor: _bgDark,
+            body: SafeArea(
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 380),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 24.0,
+                      vertical: 20.0,
+                    ),
                     child: Column(
-                      children: _visualKeypadRows.map((row) {
-                        return Expanded(
-                          child: Row(
-                            children: row.map((label) {
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        const SizedBox(height: 8),
+                        _buildVisualHeader(),
+                        const SizedBox(height: 24),
+                        Expanded(
+                          child: Column(
+                            children: _visualKeypadRows.map((row) {
                               return Expanded(
-                                child: _buildVisualKey(label),
+                                child: Row(
+                                  children: row.map((label) {
+                                    return Expanded(
+                                      child: _buildVisualKey(label),
+                                    );
+                                  }).toList(),
+                                ),
                               );
                             }).toList(),
                           ),
-                        );
-                      }).toList(),
+                        ),
+                        const SizedBox(height: 16),
+                        OutlinedButton(
+                          onPressed: _onVisualCancelTap,
+                          style: OutlinedButton.styleFrom(
+                            backgroundColor: _surfaceDark,
+                            foregroundColor: _ivoryCream,
+                            padding: const EdgeInsets.symmetric(vertical: 14),
+                            side: const BorderSide(
+                              color: Color.fromARGB(105, 194, 158, 90),
+                              width: 0.9,
+                            ),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(5),
+                            ),
+                          ),
+                          child: const Text(
+                            'İptal',
+                            style: TextStyle(
+                              fontFamily: 'serif',
+                              fontSize: 15,
+                              fontWeight: FontWeight.w500,
+                              letterSpacing: 1.6,
+                              color: _ivoryCream,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                  const SizedBox(height: 16),
-                  OutlinedButton(
-                    onPressed: _onVisualCancelTap,
-                    style: OutlinedButton.styleFrom(
-                      backgroundColor: _surfaceDark,
-                      foregroundColor: _ivoryCream,
-                      padding: const EdgeInsets.symmetric(vertical: 14),
-                      side: const BorderSide(
-                        color: Color.fromARGB(105, 194, 158, 90),
-                        width: 0.9,
-                      ),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(5),
-                      ),
-                    ),
-                    child: const Text(
-                      'İptal',
-                      style: TextStyle(
-                        fontFamily: 'serif',
-                        fontSize: 15,
-                        fontWeight: FontWeight.w500,
-                        letterSpacing: 1.6,
-                        color: _ivoryCream,
-                      ),
-                    ),
-                  ),
-                ],
+                ),
               ),
             ),
-          ),
-        ),
-      ),
+          );
+
+    return PopScope(
+      canPop: true,
+      onPopInvokedWithResult: (didPop, result) {
+        if (didPop) {
+          _isClosing = true;
+          if (result != true) {
+            widget.audioService.playEffect(V2GameData.sfxTap);
+          }
+        }
+      },
+      child: content,
     );
   }
 

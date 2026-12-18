@@ -21,8 +21,13 @@ class _RoomScrollBehavior extends MaterialScrollBehavior {
 
 class GameScreen extends StatefulWidget {
   final bool initialBlindMode;
+  final ValueChanged<bool>? onBlindModeChanged;
 
-  const GameScreen({super.key, this.initialBlindMode = false});
+  const GameScreen({
+    super.key,
+    this.initialBlindMode = false,
+    this.onBlindModeChanged,
+  });
 
   @override
   State<GameScreen> createState() => _GameScreenState();
@@ -198,6 +203,7 @@ class _GameScreenState extends State<GameScreen> {
       _visualHintBanner = null;
       _statusBannerText = null;
     });
+    widget.onBlindModeChanged?.call(true);
     _audioService.playEffect(V2GameData.sfxTap);
     if (keepZoom) {
       _audioService.speak(
@@ -222,6 +228,7 @@ class _GameScreenState extends State<GameScreen> {
       _statusBannerText = null;
       _visualHintBanner = null;
     });
+    widget.onBlindModeChanged?.call(false);
   }
 
   void _showVisualStatus(String message) {
@@ -466,13 +473,10 @@ class _GameScreenState extends State<GameScreen> {
 
     if (!mounted) return;
 
-    setState(() {
-      _isDoorOpening = false;
-    });
-
     if (action == 'restart') {
       _resetGame();
     } else {
+      widget.onBlindModeChanged?.call(_isBlindMode);
       Navigator.pop(context);
     }
   }
@@ -844,19 +848,63 @@ class _GameScreenState extends State<GameScreen> {
 
   @override
   Widget build(BuildContext context) {
-    if (_isBlindMode) {
-      return _buildBlindView();
-    }
+    final Widget screen = _isBlindMode
+        ? _buildBlindView()
+        : Scaffold(
+            backgroundColor: _barDark,
+            body: Stack(
+              fit: StackFit.expand,
+              children: [
+                SafeArea(
+                  child: Column(
+                    children: [
+                      _buildTopBar(),
+                      Expanded(child: _buildStageArea()),
+                      _buildBottomBar(),
+                    ],
+                  ),
+                ),
+                _buildDoorOpeningOverlay(),
+              ],
+            ),
+          );
 
-    return Scaffold(
-      backgroundColor: _barDark,
-      body: SafeArea(
-        child: Column(
-          children: [
-            _buildTopBar(),
-            Expanded(child: _buildStageArea()),
-            _buildBottomBar(),
-          ],
+    return PopScope(
+      canPop: true,
+      onPopInvokedWithResult: (didPop, result) {
+        if (didPop) {
+          widget.onBlindModeChanged?.call(_isBlindMode);
+        }
+      },
+      child: screen,
+    );
+  }
+
+  Widget _buildDoorOpeningOverlay() {
+    return Positioned.fill(
+      child: IgnorePointer(
+        ignoring: !_isDoorOpening,
+        child: AnimatedOpacity(
+          opacity: _isDoorOpening ? 1.0 : 0.0,
+          duration: const Duration(milliseconds: 700),
+          curve: Curves.easeInOut,
+          child: ColoredBox(
+            color: Colors.black,
+            child: AnimatedScale(
+              scale: _isDoorOpening ? 1.05 : 1.0,
+              duration: const Duration(milliseconds: 1400),
+              curve: Curves.easeInOut,
+              child: Image.asset(
+                V2GameData.victoryBgPath,
+                fit: BoxFit.cover,
+                alignment: Alignment.center,
+                gaplessPlayback: true,
+                errorBuilder: (context, error, stackTrace) {
+                  return const ColoredBox(color: Colors.black);
+                },
+              ),
+            ),
+          ),
         ),
       ),
     );
@@ -1094,9 +1142,10 @@ class _GameScreenState extends State<GameScreen> {
   }
 
   Widget _buildCloseupScene(V2Wall wall) {
-    final String displayedImagePath = _isDoorOpening
-        ? V2GameData.victoryBgPath
-        : V2GameData.getCloseupImagePath(wall.id, _activeFlags);
+    final String displayedImagePath = V2GameData.getCloseupImagePath(
+      wall.id,
+      _activeFlags,
+    );
     final String stateLabel = V2GameData.getCloseupStateLabel(
       wall.id,
       _activeFlags,
@@ -1119,43 +1168,36 @@ class _GameScreenState extends State<GameScreen> {
             return Stack(
               fit: StackFit.expand,
               children: [
-                AnimatedScale(
-                  scale: _isDoorOpening ? 1.07 : 1.0,
-                  duration: const Duration(milliseconds: 1300),
-                  curve: Curves.easeInOut,
-                  child: AnimatedSwitcher(
-                    duration: Duration(
-                      milliseconds: _isDoorOpening ? 700 : 350,
-                    ),
-                    switchInCurve: Curves.easeOut,
-                    switchOutCurve: Curves.easeIn,
-                    layoutBuilder: (currentChild, previousChildren) {
-                      return Stack(
-                        fit: StackFit.expand,
-                        alignment: Alignment.center,
-                        children: [
-                          ...previousChildren,
-                          if (currentChild != null) currentChild,
-                        ],
-                      );
-                    },
-                    transitionBuilder: (child, animation) {
-                      if (child.key == ValueKey<String>(displayedImagePath)) {
-                        return FadeTransition(opacity: animation, child: child);
-                      }
-                      return child;
-                    },
-                    child: SizedBox.expand(
-                      key: ValueKey<String>(displayedImagePath),
-                      child: Image.asset(
-                        displayedImagePath,
-                        fit: BoxFit.cover,
-                        alignment: Alignment.center,
-                        gaplessPlayback: true,
-                        errorBuilder: (context, error, stackTrace) {
-                          return _buildFallbackCloseupPreview(wall, stateLabel);
-                        },
-                      ),
+                AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 350),
+                  switchInCurve: Curves.easeOut,
+                  switchOutCurve: Curves.easeIn,
+                  layoutBuilder: (currentChild, previousChildren) {
+                    return Stack(
+                      fit: StackFit.expand,
+                      alignment: Alignment.center,
+                      children: [
+                        ...previousChildren,
+                        if (currentChild != null) currentChild,
+                      ],
+                    );
+                  },
+                  transitionBuilder: (child, animation) {
+                    if (child.key == ValueKey<String>(displayedImagePath)) {
+                      return FadeTransition(opacity: animation, child: child);
+                    }
+                    return child;
+                  },
+                  child: SizedBox.expand(
+                    key: ValueKey<String>(displayedImagePath),
+                    child: Image.asset(
+                      displayedImagePath,
+                      fit: BoxFit.cover,
+                      alignment: Alignment.center,
+                      gaplessPlayback: true,
+                      errorBuilder: (context, error, stackTrace) {
+                        return _buildFallbackCloseupPreview(wall, stateLabel);
+                      },
                     ),
                   ),
                 ),
@@ -1378,7 +1420,10 @@ class _GameScreenState extends State<GameScreen> {
                     alignment: Alignment.centerLeft,
                     child: IconButton(
                       tooltip: 'Ana Menüye Dön',
-                      onPressed: () => Navigator.pop(context),
+                      onPressed: () {
+                        widget.onBlindModeChanged?.call(_isBlindMode);
+                        Navigator.pop(context);
+                      },
                       icon: const Icon(
                         Icons.arrow_back_ios_new_rounded,
                         size: 18,
