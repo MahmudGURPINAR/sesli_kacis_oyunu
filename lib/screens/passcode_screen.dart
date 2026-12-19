@@ -2,10 +2,18 @@ import 'package:flutter/material.dart';
 import '../data/v2_game_data.dart';
 import '../services/audio_service.dart';
 
+// --- BÖLÜM: ÇELİK KASA ŞİFRE EKRANI WİDGET TANIMI ---
+
+/// Çelik kasanın 4 haneli şifresini (1894) doğrulayan ekran; görsel modda sayısal tuş takımı,
+/// görme engelli modda tam siyah ekranlı sesli rakam çarkı sunar.
 class PasscodeScreen extends StatefulWidget {
+  // GameScreen'den paylaşılan seslendirme ve efekt servisi örneği.
   final AudioService audioService;
+  // Görme engelli siyah ekran modunun aktif olup olmadığı.
   final bool isBlindMode;
+  // Doğrulanması gereken hedef şifre (örn. '1894').
   final String expectedPasscode;
+  // Başlıkta ve sesli anonslarda kullanılan kilitli nesne adı.
   final String objectName;
 
   const PasscodeScreen({
@@ -21,17 +29,25 @@ class PasscodeScreen extends StatefulWidget {
 }
 
 class _PasscodeScreenState extends State<PasscodeScreen> {
+  // --- BÖLÜM: RENK SABİTLERİ VE ŞİFRE DURUM DEĞİŞKENLERİ ---
+
+  // Görsel tuş takımı tema renkleri.
   static const Color _bgDark = Color(0xFF0C0A08);
   static const Color _surfaceDark = Color(0xFF16120E);
   static const Color _warmBrass = Color(0xFFC29E5A);
   static const Color _ivoryCream = Color(0xFFEDE3D0);
   static const Color _mutedCrimson = Color(0xFFC96F65);
 
+  // Şu ana kadar girilen rakam haneleri.
   String _enteredCode = '';
+  // Görme engelli çarkta aktif olan 0–9 arası seçili rakam.
   int _currentDigit = 0;
+  // Görsel modda şifre kutularının altında gösterilen durum/hata metni.
   String _statusMessage = '4 haneli şifreyi gir.';
+  // Çift pop çağrısını önlemek için ekran kapanış kilidi.
   bool _isClosing = false;
 
+  // Görsel moddaki 4x3 tuş takımı satır yerleşimi (null: boş sol alt hücre).
   static const List<List<String?>> _visualKeypadRows = [
     ['1', '2', '3'],
     ['4', '5', '6'],
@@ -39,9 +55,12 @@ class _PasscodeScreenState extends State<PasscodeScreen> {
     [null, '0', 'Sil'],
   ];
 
+  // --- BÖLÜM: YAŞAM DÖNGÜSÜ VE ÇIKIŞ YARDIMCILARI ---
+
   @override
   void initState() {
     super.initState();
+    // Görme engelli modda açılış yönlendirmesini ve ilk hane bilgisini seslendirir.
     if (widget.isBlindMode) {
       widget.audioService.speak(
         '${widget.objectName} şifre ekranı açıldı. 1. hane. '
@@ -51,25 +70,29 @@ class _PasscodeScreenState extends State<PasscodeScreen> {
     }
   }
 
+  /// Şifre girilmeden iptal/çıkış yapıldığında üst ekrana false döndürerek kapanır.
   void _exitPasscode() {
     if (_isClosing) return;
     _isClosing = true;
     Navigator.pop(context, false);
   }
 
+  /// Hedef şifre doğrulandığında üst ekrana true döndürerek kasayı açtırır.
   void _succeedPasscode() {
     if (_isClosing) return;
     _isClosing = true;
     Navigator.pop(context, true);
   }
 
-  // --- Standart Görsel Mod (Tek Tık) ---
+  // --- BÖLÜM: STANDART GÖRSEL MOD ŞİFRE GİRİŞ VE DOĞRULAMA ---
 
+  /// Görsel tuş takımında bir rakama basıldığında haneyi ekler; 4. hanede otomatik doğrulama yapar.
   void _onVisualDigitTap(String digit) {
     if (_enteredCode.length >= widget.expectedPasscode.length) return;
 
     final updatedCode = '$_enteredCode$digit';
 
+    // 4 haneye ulaşmadıysa rakamı ekler ve mekanik çark sesi çalar.
     if (updatedCode.length < widget.expectedPasscode.length) {
       widget.audioService.playEffect(V2GameData.sfxDialClick);
       setState(() {
@@ -79,11 +102,13 @@ class _PasscodeScreenState extends State<PasscodeScreen> {
       return;
     }
 
+    // 4. hane tamamlandığında beklenen şifre (1894) ile karşılaştırır.
     if (updatedCode == widget.expectedPasscode) {
       _succeedPasscode();
       return;
     }
 
+    // Yanlış şifrede girilen haneleri sıfırlar ve hata geri bildirimi verir.
     setState(() {
       _enteredCode = '';
       _statusMessage = V2GameData.fbSafeWrongCode;
@@ -92,6 +117,7 @@ class _PasscodeScreenState extends State<PasscodeScreen> {
     widget.audioService.speak(V2GameData.fbSafeWrongCode);
   }
 
+  /// "Sil" tuşuna basıldığında son girilen rakamı kaldırır.
   void _onVisualDeleteTap() {
     widget.audioService.playEffect(V2GameData.sfxDialClick);
     if (_enteredCode.isEmpty) return;
@@ -102,12 +128,14 @@ class _PasscodeScreenState extends State<PasscodeScreen> {
     });
   }
 
+  /// "İptal" butonuna basıldığında kasadan çıkar.
   void _onVisualCancelTap() {
     _exitPasscode();
   }
 
-  // --- Görme Engelli Modu (Siyah Ekran / Kaydır + Çift Tık) ---
+  // --- BÖLÜM: GÖRME ENGELLİ MODU SESLİ RAKAM ÇARKI VE JESTLER ---
 
+  /// Yatay kaydırma ile aktif rakamı 0–9 arasında döngüsel değiştirir ve yeni rakamı okur.
   void _onBlindSwipe(DragEndDetails details) {
     final velocity = details.primaryVelocity ?? 0;
     if (velocity.abs() < 100) return;
@@ -123,6 +151,7 @@ class _PasscodeScreenState extends State<PasscodeScreen> {
     widget.audioService.speak('$_currentDigit');
   }
 
+  /// Aşağı kaydırma hareketiyle şifre ekranından çıkış yapar.
   void _onBlindVerticalDragEnd(DragEndDetails details) {
     final double velocity = details.primaryVelocity ?? 0;
     if (velocity > 200) {
@@ -130,6 +159,7 @@ class _PasscodeScreenState extends State<PasscodeScreen> {
     }
   }
 
+  /// Tek tık ile bulunulan hane sırasını ve mevcut rakamı hatırlatır.
   void _onBlindSingleTap() {
     widget.audioService.playEffect(V2GameData.sfxDialClick);
     widget.audioService.speak(
@@ -137,6 +167,7 @@ class _PasscodeScreenState extends State<PasscodeScreen> {
     );
   }
 
+  /// Çift tık ile aktif rakamı onaylar; 4. hanede otomatik şifre kontrolü yapar.
   void _onBlindDoubleTap() {
     final selectedDigit = _currentDigit;
     final updatedCode = '$_enteredCode$selectedDigit';
@@ -158,6 +189,7 @@ class _PasscodeScreenState extends State<PasscodeScreen> {
       return;
     }
 
+    // Yanlış şifre durumunda haneleri ve çarkı sıfırlayıp 1. haneye döner.
     setState(() {
       _enteredCode = '';
       _currentDigit = 0;
@@ -168,12 +200,16 @@ class _PasscodeScreenState extends State<PasscodeScreen> {
     );
   }
 
+  /// Uzun basma hareketiyle şifre ekranından çıkar.
   void _onBlindLongPress() {
     _exitPasscode();
   }
 
+  // --- BÖLÜM: EKRAN ARAYÜZÜ VE POPSCOPE GERİ TUŞU YÖNETİMİ ---
+
   @override
   Widget build(BuildContext context) {
+    // Görme engelli modda saf siyah jest yüzeyi, görsel modda başlık + 4x3 tuş takımı + İptal butonu çizilir.
     final Widget content = widget.isBlindMode
         ? Scaffold(
             backgroundColor: Colors.black,
@@ -202,8 +238,10 @@ class _PasscodeScreenState extends State<PasscodeScreen> {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         const SizedBox(height: 8),
+                        // Nesne başlığı, 4 şifre hane kutusu ve durum mesajı.
                         _buildVisualHeader(),
                         const SizedBox(height: 24),
+                        // 0–9 rakamları ve "Sil" tuşundan oluşan 4x3 sayısal ızgara.
                         Expanded(
                           child: Column(
                             children: _visualKeypadRows.map((row) {
@@ -220,6 +258,7 @@ class _PasscodeScreenState extends State<PasscodeScreen> {
                           ),
                         ),
                         const SizedBox(height: 16),
+                        // Şifre ekranından false dönerek çıkan "İptal" butonu.
                         OutlinedButton(
                           onPressed: _onVisualCancelTap,
                           style: OutlinedButton.styleFrom(
@@ -253,6 +292,7 @@ class _PasscodeScreenState extends State<PasscodeScreen> {
             ),
           );
 
+    // Android sistem geri tuşu veya jestiyle çıkışta kapanış durumunu günceller ve tıklama sesi çalar.
     return PopScope(
       canPop: true,
       onPopInvokedWithResult: (didPop, result) {
@@ -267,6 +307,7 @@ class _PasscodeScreenState extends State<PasscodeScreen> {
     );
   }
 
+  /// Görsel mod üst bölümü: kasa başlığı, 4 haneli şifre kutuları ve durum/hata bilgisi.
   Widget _buildVisualHeader() {
     final codeLength = widget.expectedPasscode.length;
     final bool isWrong = _statusMessage == V2GameData.fbSafeWrongCode;
@@ -294,6 +335,7 @@ class _PasscodeScreenState extends State<PasscodeScreen> {
           ),
         ),
         const SizedBox(height: 20),
+        // Girilen haneleri yan yana gösteren 4 kutucuk.
         Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: List.generate(codeLength, (index) {
@@ -343,6 +385,7 @@ class _PasscodeScreenState extends State<PasscodeScreen> {
     );
   }
 
+  /// Görsel tuş takımındaki tek bir rakam veya "Sil" tuşunu çizer.
   Widget _buildVisualKey(String? label) {
     if (label == null) {
       return const SizedBox.shrink();

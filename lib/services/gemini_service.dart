@@ -9,15 +9,20 @@ import 'package:http/http.dart' as http;
 import '../data/game_data.dart';
 import '../data/v2_game_data.dart';
 
+// --- BÖLÜM: GEMİNİ REST API YAPILANDIRMASI VE HATA MESAJLARI ---
+
 /// Gemini REST API ile oyuna özel, sesli okunmaya uygun ipucu üreten servis.
 class GeminiService {
+  // Kullanılan Gemini modeline ait v1beta generateContent uç noktası.
   static const String _endpoint =
       'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent';
 
+  // İstek zaman aşımı, yoğunluk durumunda yeniden deneme bekleme süresi ve azami deneme sayısı.
   static const Duration _timeout = Duration(seconds: 10);
   static const Duration _retryDelay = Duration(milliseconds: 1500);
   static const int _maxAttempts = 2;
 
+  // Ağ, sunucu yoğunluğu, zaman aşımı ve genel durumlar için kullanıcıya dönülen Türkçe hata mesajları.
   static const String _errorMessage =
       'Şu an ipucu sistemine ulaşılamıyor, lütfen internet bağlantını kontrol et.';
 
@@ -29,6 +34,8 @@ class GeminiService {
 
   static const String _genericErrorMessage =
       'İpucu şu an oluşturulamadı, lütfen birkaç saniye sonra tekrar dene.';
+
+  // --- BÖLÜM: V1 İPUCU AKIŞI (GERİYE DÖNÜK UYUMLULUK) ---
 
   /// Yapay zekânın oyun dışına çıkmasını engelleyen ana kural.
   static const String _guideRule =
@@ -57,12 +64,10 @@ class GeminiService {
     );
   }
 
-  // ===========================================================================
-  // V2: 4 duvarlı oda için gizemli ipucu
-  // ===========================================================================
+  // --- BÖLÜM: V2 SİSTEM TALİMATI (ROL, UZUNLUK VE SPOILER KISITLAMALARI) ---
 
-  /// V2'de yapay zekânın oyun dışına çıkmasını engelleyen ve ipuçlarını
-  /// çok daha dolaylı tutan kural.
+  /// V2'de yapay zekânın rolünü, en fazla 2 cümlelik yanıt uzunluğunu, şifre/yer
+  /// sızdırmama kurallarını ve oyun dışı soru reddini belirleyen sistem kuralı.
   static const String _v2GuideRule =
       'Sen bu kaçış odası oyununun gizemli ve sabırlı rehberisin. '
       'Oyuncuya en fazla 2 kısa cümlelik, sesli okunmaya uygun, Türkçe ve dolaylı bir dürtme ver. '
@@ -81,6 +86,7 @@ class GeminiService {
       'kesinlikle cevap verme ve sadece şu cümleyi dön: '
       'Ben sadece bu odadan kaçmana yardım edebilirim.';
 
+  // İlerleme bayraklarının kullanıcı bağlamında okunabilir Türkçe açıklamaları.
   static const Map<String, String> _v2FlagLabels = {
     'letter_read': 'Masadaki kapanış notu okundu',
     'lamp_lifted': 'Gaz lambası kaldırıldı',
@@ -93,6 +99,7 @@ class GeminiService {
     'door_unlocked': 'Çıkış kapısı açıldı',
   };
 
+  /// V2 oyunu için oyuncunun bulunduğu duvar, yakın çekim durumu, bayraklar ve envantere göre ipucu üretir.
   /// [currentWallId]: Oyuncunun önünde durduğu duvar (örn. 'wall_desk')
   /// [isZoomedIn]: Oyuncu duvara yaklaşmış (yakın çekimde) mi
   /// [activeFlags]: Şu ana kadar kazanılan ilerleme bayrakları
@@ -114,6 +121,7 @@ class GeminiService {
     );
   }
 
+  /// V2 sistem talimatını, tam oyun senaryosunu ve sesli okuma biçim kurallarını birleştirir.
   String _buildV2SystemPrompt() {
     final buffer = StringBuffer()
       ..writeln(_v2GuideRule)
@@ -126,6 +134,10 @@ class GeminiService {
     return buffer.toString();
   }
 
+  // --- BÖLÜM: V2 İLERLEME ANALİZİ (EN İLERİ AŞAMADAN GERİYE DOĞRU) VE KULLANICI BAĞLAMI ---
+
+  /// Aktif bayrakları ve envanteri en ileri aşamadan geriye doğru değerlendirerek
+  /// oyuncunun bir sonraki gerçek hedefini belirler; önceki adımlara geri yönlendirmeyi önler.
   ({String targetWallId, String goalContext, bool isCompleted})
       _resolveV2NextStep({
     required Set<String> flags,
@@ -279,6 +291,8 @@ class GeminiService {
     );
   }
 
+  /// Oyuncunun anlık konumunu, tamamlanan adımlarını, envanterini ve çözümlenen tek hedefi
+  /// kullanıcı istemi (User Prompt) metnine dönüştürür.
   String _buildV2UserPrompt({
     required String currentWallId,
     required bool isZoomedIn,
@@ -331,21 +345,23 @@ class GeminiService {
     return buffer.toString();
   }
 
-  // ===========================================================================
-  // Ortak istek gönderici (V1 ve V2): 10 sn timeout, 503/429 için 1 kez
-  // yeniden deneme ve ayrı hata mesajları.
-  // ===========================================================================
+  // --- BÖLÜM: HTTP POST İSTEĞİ, ZAMAN AŞIMI, YENİDEN DENEME VE HATA YÖNETİMİ ---
+
+  /// .env dosyasından API anahtarını okur, JSON gövdesini Gemini REST API'ye gönderir;
+  /// 10 sn zaman aşımı, HTTP 503/429 için 1 kez yeniden deneme ve ayrıştırılmış hata yönetimi uygular.
   Future<String> _requestHint({
     required String systemPrompt,
     required String userPrompt,
   }) async {
     try {
+      // .env içinden Gemini API anahtarını okur; eksikse ağ isteği atmadan hata döner.
       final String? apiKey = dotenv.env['GEMINI_API_KEY'];
       if (apiKey == null || apiKey.trim().isEmpty) {
         debugPrint('GeminiService: GEMINI_API_KEY bulunamadı (.env kontrol et).');
         return _errorMessage;
       }
 
+      // Standart Gemini generateContent JSON istek gövdesini oluşturur.
       final body = jsonEncode({
         'systemInstruction': {
           'parts': [
@@ -366,6 +382,7 @@ class GeminiService {
         },
       });
 
+      // HTTP POST isteğini 10 saniye zaman aşımıyla gönderir; 503/429 yoğunluk kodunda 1 kez yeniden dener.
       http.Response? response;
       for (int attempt = 1; attempt <= _maxAttempts; attempt++) {
         response = await http
@@ -395,6 +412,7 @@ class GeminiService {
         return _errorMessage;
       }
 
+      // Yeniden denemeye rağmen sunucu yoğunluğu sürüyorsa ilgili mesajı döner.
       if (response.statusCode == 503 || response.statusCode == 429) {
         debugPrint(
           'GeminiService HTTP ${response.statusCode}: ${response.body}',
@@ -409,6 +427,7 @@ class GeminiService {
         return _genericErrorMessage;
       }
 
+      // UTF-8 yanıt gövdesini çözümler ve düz Türkçe ipucu metnini ayıklar.
       final hint = _extractText(utf8.decode(response.bodyBytes));
       return hint.isEmpty ? _genericErrorMessage : hint;
     } on TimeoutException catch (e) {
@@ -426,6 +445,9 @@ class GeminiService {
     }
   }
 
+  // --- BÖLÜM: V1 İSTEM OLUŞTURUCULARI VE JSON YANIT AYRIŞTIRICI ---
+
+  /// V1 sürümü için sistem talimatı ve nesne bağlamlarını oluşturur.
   String _buildSystemPrompt() {
     final buffer = StringBuffer()
       ..writeln(_guideRule)
@@ -481,6 +503,7 @@ class GeminiService {
     return null;
   }
 
+  /// Gemini JSON yanıtındaki candidates -> content -> parts metnini ayrıştırır ve sesli okumaya hazırlar.
   String _extractText(String responseBody) {
     final data = jsonDecode(responseBody) as Map<String, dynamic>;
     final candidates = data['candidates'] as List<dynamic>?;

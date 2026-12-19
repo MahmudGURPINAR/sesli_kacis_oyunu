@@ -3,6 +3,7 @@ import '../data/v2_game_data.dart';
 import '../services/audio_service.dart';
 import 'game_screen.dart';
 
+/// Oyunun başlangıç ekranı: standart görsel giriş ile görme engelli siyah ekran modunu yönetir.
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
 
@@ -12,15 +13,25 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen>
     with SingleTickerProviderStateMixin {
+  // --- BÖLÜM: RENK SABİTLERİ VE EKRAN DURUM DEĞİŞKENLERİ ---
+
+  // Görsel tema zemin ve yazı renkleri.
   static const Color _bgDark = Color(0xFF0C0A08);
   static const Color _ivoryCream = Color(0xFFEDE3D0);
+  // Açılışta ve boş ekrana dokunulduğunda okunacak sabit karşılama metni.
   static const String _welcomeAnnouncement = V2GameData.homeBlindPrompt;
 
+  // Açılış seslendirmesi ve tıklama efektleri için yerel ses servisi örneği.
   final AudioService _audioService = AudioService();
+  // Açılış metinlerinin ekrana yumuşak giriş animasyonu için kontrolcü.
   late final AnimationController _fadeController;
   late final Animation<double> _fadeAnimation;
+  // Görme engelli siyah ekran modunun aktif olup olmadığını tutar.
   bool _isBlindMode = false;
+  // Çift tıklama ile GameScreen'in birden fazla kez açılmasını önleyen kilit bayrağı.
   bool _isNavigating = false;
+
+  // --- BÖLÜM: YAŞAM DÖNGÜSÜ VE SESLENDİRME AKIŞI ---
 
   @override
   void initState() {
@@ -37,12 +48,14 @@ class _HomeScreenState extends State<HomeScreen>
     _initAudioAndAnnounce();
   }
 
+  /// Ses motorunu başlatır ve açılış yönlendirme anonsunu seslendirir.
   Future<void> _initAudioAndAnnounce() async {
     await _audioService.init();
     if (!mounted || _isNavigating) return;
     await _audioService.speak(_welcomeAnnouncement);
   }
 
+  /// Ekrana tek dokunuş: görme engelli modda oyunu başlatır, görsel modda açılış anonsunu yineler.
   void _onScreenTap() {
     if (_isNavigating) return;
     if (_isBlindMode) {
@@ -52,6 +65,7 @@ class _HomeScreenState extends State<HomeScreen>
     }
   }
 
+  /// Uzun basma ile görme engelli siyah ekran modunu açar veya kapatır ve durumu seslendirir.
   void _toggleBlindMode() {
     if (_isNavigating) return;
     setState(() {
@@ -68,6 +82,9 @@ class _HomeScreenState extends State<HomeScreen>
     }
   }
 
+  // --- BÖLÜM: SAYFA YÖNLENDİRMESİ VE MOD SENKRONİZASYONU ---
+
+  /// Oyun içinde görme engelli modu değiştiğinde açılış ekranının durumunu senkronize eder.
   void _syncBlindModeFromGame(bool isBlindMode) {
     if (!mounted || _isBlindMode == isBlindMode) return;
     setState(() {
@@ -75,14 +92,17 @@ class _HomeScreenState extends State<HomeScreen>
     });
   }
 
+  /// Seçili modla GameScreen ekranına geçer; görme engelli modda parlamasız anlık geçiş kullanır.
   Future<void> _startGame({required bool isBlindMode}) async {
     if (_isNavigating) return;
     _isNavigating = true;
 
+    // Yeni ekranın açılış anlatımıyla çakışmaması için mevcut sesi durdurur.
     await _audioService.playEffect(V2GameData.sfxTap);
     await _audioService.stopSpeaking();
     if (!mounted) return;
 
+    // Görme engelli modda geçiş parlamasını önlemek için sıfır süreli opak rota oluşturulur.
     final Route<void> route = isBlindMode
         ? PageRouteBuilder<void>(
             opaque: true,
@@ -116,8 +136,11 @@ class _HomeScreenState extends State<HomeScreen>
     super.dispose();
   }
 
+  // --- BÖLÜM: EKRAN ARAYÜZÜ (GÖRME ENGELLİ VE STANDART GÖRSEL MOD) ---
+
   @override
   Widget build(BuildContext context) {
+    // Görme engelli mod aktifse tüm görsel öğeler gizlenir ve tam ekran siyah jest alanı açılır.
     if (_isBlindMode) {
       return Scaffold(
         backgroundColor: Colors.black,
@@ -130,6 +153,7 @@ class _HomeScreenState extends State<HomeScreen>
       );
     }
 
+    // Standart görsel açılış ekranı: tam ekran jest dinleyicisi + katmanlı arka plan ve içerik.
     return Scaffold(
       backgroundColor: _bgDark,
       body: GestureDetector(
@@ -139,6 +163,7 @@ class _HomeScreenState extends State<HomeScreen>
         child: Stack(
           fit: StackFit.expand,
           children: [
+            // Arka plan kütüphane görseli; yüklenemezse koyu gradyan yedeğine düşer.
             Image.asset(
               V2GameData.homeBgPath,
               fit: BoxFit.cover,
@@ -156,6 +181,7 @@ class _HomeScreenState extends State<HomeScreen>
                 );
               },
             ),
+            // Metin okunabilirliğini artıran dikey koyu vinyet katmanı.
             const DecoratedBox(
               decoration: BoxDecoration(
                 gradient: LinearGradient(
@@ -171,6 +197,7 @@ class _HomeScreenState extends State<HomeScreen>
                 ),
               ),
             ),
+            // Güvenli alan içinde yumuşak giriş animasyonlu ve taşmaya karşı kaydırılabilir içerik.
             SafeArea(
               child: FadeTransition(
                 opacity: _fadeAnimation,
@@ -208,16 +235,19 @@ class _HomeScreenState extends State<HomeScreen>
     );
   }
 
+  /// Üst-orta bölüm: ince pirinç ayırıcı çizgiler, ana oyun başlığı ve alt başlık.
   Widget _buildTitleSection() {
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
+        // Başlık üstü ince yatay ayırıcı çizgi.
         Container(
           width: 44,
           height: 0.8,
           color: const Color.fromARGB(135, 194, 158, 90),
         ),
         const SizedBox(height: 22),
+        // Ana oyun başlığı.
         const Text(
           'GECE YARISI\nKÜTÜPHANESİ',
           textAlign: TextAlign.center,
@@ -243,12 +273,14 @@ class _HomeScreenState extends State<HomeScreen>
           ),
         ),
         const SizedBox(height: 18),
+        // Başlık altı ince yatay ayırıcı çizgi.
         Container(
           width: 44,
           height: 0.8,
           color: const Color.fromARGB(135, 194, 158, 90),
         ),
         const SizedBox(height: 16),
+        // Oyun türünü belirten alt başlık.
         const Text(
           'SESLİ KAÇIŞ OYUNU',
           textAlign: TextAlign.center,
@@ -270,6 +302,7 @@ class _HomeScreenState extends State<HomeScreen>
     );
   }
 
+  /// Alt bölüm: "İçeri Gir" başlatma butonu, erişilebilirlik notu ve sürüm etiketi.
   Widget _buildActionSection() {
     return ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 280),
@@ -277,6 +310,7 @@ class _HomeScreenState extends State<HomeScreen>
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          // Standart görsel modda oyunu başlatan ana buton; uzun basmada görme engelli moda geçer.
           OutlinedButton(
             onPressed: () => _startGame(isBlindMode: false),
             onLongPress: _toggleBlindMode,
@@ -304,6 +338,7 @@ class _HomeScreenState extends State<HomeScreen>
             ),
           ),
           const SizedBox(height: 22),
+          // Görme engelli moda geçiş kısayolunu belirten alt bilgi metni.
           const Text(
             'Görme engelli modu için ekrana uzun bas',
             textAlign: TextAlign.center,
@@ -315,6 +350,7 @@ class _HomeScreenState extends State<HomeScreen>
             ),
           ),
           const SizedBox(height: 10),
+          // Uygulamanın mevcut sürüm etiketi.
           const Text(
             'Sürüm: Demo v2.22.16',
             textAlign: TextAlign.center,

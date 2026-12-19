@@ -6,30 +6,38 @@ import 'package:flutter_tts/flutter_tts.dart';
 
 import '../data/v2_voice_lines.dart';
 
+// --- BÖLÜM: HİBRİT SESLENDİRME VE SES EFEKTİ SERVİSİ ---
+
 /// Görme engelli modu için seslendirme ve assets/sounds/ altındaki .mp3 ses
-/// efektlerini yöneten servis.
+/// efektlerini yöneten hibrit ses servisi.
 ///
-/// Seslendirme iki katmanlıdır:
-/// 1. Metnin bütün cümleleri için hazır yapay zekâ kaydı varsa
-///    (bkz. V2VoiceLines), kayıtlar sırayla çalınır.
-/// 2. Kayıt yoksa (ör. Gemini'nin anlık ipuçları) metin telefonun Türkçe
-///    sesiyle (flutter_tts) okunur.
+/// Seslendirme iki katmanlı çalışır:
+/// 1. Metnin bütün cümleleri için V2VoiceLines tablosunda hazır ses kaydı varsa
+///    kayıtlar sırayla çalınır.
+/// 2. Herhangi bir cümlenin kaydı yoksa (örn. Gemini'nin anlık ipuçları) metin
+///    cihazın yerel Türkçe ses sentezleyicisi (flutter_tts) ile okunur.
 ///
-/// Ekranlar yalnızca speak / stopSpeaking / playEffect çağırır; hangi
-/// katmanın kullanılacağına bu servis karar verir.
+/// Ses efektleri (SFX) anlatımdan ayrı bir oynatıcı kanalında yürütülür.
 class AudioService {
+  // --- BÖLÜM: OYNATICI KANALLARI VE ORTAK ANLATIM DURUMU ---
+
+  // Yedek cihaz sesi (TTS) motoru ve ses efektleri (SFX) için ayrılmış yerel oynatıcı.
   final FlutterTts _flutterTts = FlutterTts();
   final AudioPlayer _effectPlayer = AudioPlayer();
 
-  // Seslendirme kayıtları bütün AudioService örnekleri arasında ortaktır;
-  // böylece ekran değişse bile iki anlatım üst üste binmez.
+  // Hazır seslendirme kayıtları tüm ekranlar arasında tek bir ortak kanaldan oynatılır;
+  // böylece ekran geçişlerinde iki anlatım üst üste binmez.
   static final AudioPlayer _voicePlayer = AudioPlayer();
   static StreamSubscription<void>? _voiceCompleteSub;
   static Completer<void>? _voiceDone;
+  // Hızlı tıklamalarda eski konuşma çağrılarını iptal etmek için artan sıra sayacı.
   static int _speakToken = 0;
+  // Ses efektleri ile seslendirmenin aynı anda karışabilmesi için global ses bağlamı bayrağı.
   static bool _audioContextSet = false;
 
-  /// TTS ayarları: Türkçe, hız 0.5, ses 1.0, ton 1.0
+  // --- BÖLÜM: BAŞLATMA VE KANAL YAPILANDIRMASI ---
+
+  /// Cihaz TTS ayarlarını (Türkçe, hız 0.5, ses 1.0, ton 1.0) ve oynatıcı kanallarını hazırlar.
   Future<void> init() async {
     try {
       await _flutterTts.setLanguage('tr-TR');
@@ -44,6 +52,7 @@ class AudioService {
     await _initVoicePlayer();
   }
 
+  /// Ortak seslendirme oynatıcısını ve çoklu kanal ses odak (mixWithOthers) ayarını başlatır.
   static Future<void> _initVoicePlayer() async {
     try {
       if (!_audioContextSet) {
@@ -62,11 +71,13 @@ class AudioService {
     }
   }
 
+  /// Oynatılan mevcut ses dosyasının bittiğini bekleyen Completer nesnesini tamamlar.
   static void _completeVoice() {
     final done = _voiceDone;
     if (done != null && !done.isCompleted) done.complete();
   }
 
+  /// TTS motorunu askıda kalma riskine karşı 500 ms zaman aşımı korumasıyla durdurur.
   Future<void> _safeStopTts() async {
     try {
       await _flutterTts.stop().timeout(const Duration(milliseconds: 500));
@@ -75,6 +86,7 @@ class AudioService {
     }
   }
 
+  /// Hazır MP3 anlatım kanalını ve aktif bekleme kilidini güvenli biçimde sonlandırır.
   static Future<void> _safeStopVoice() async {
     _completeVoice();
     try {
@@ -84,7 +96,9 @@ class AudioService {
     }
   }
 
-  /// Metni cümlelere böler. V2VoiceLines anahtarları da bu kuralla üretildi:
+  // --- BÖLÜM: CÜMLE AYRIŞTIRMA VE HAZIR SES KAYDI EŞLEŞTİRME ---
+
+  /// Metni cümlelere böler. V2VoiceLines anahtarları da bu kuralla üretilmiştir:
   /// boşluklar sadeleştirilir; '.', '!' veya '?' işaretinden sonra boşluk
   /// geliyorsa cümle biter. İşaretten önce rakam varsa ("1. hane") bölünmez.
   static List<String> splitSentences(String text) {
@@ -110,7 +124,7 @@ class AudioService {
     return result;
   }
 
-  /// Metnin bütün cümleleri için kayıt varsa dosya listesini döner, yoksa null.
+  /// Metnin bütün cümleleri için V2VoiceLines kaydı varsa dosya listesini döner, biri bile eksikse null döner.
   static List<String>? voiceFilesFor(String text) {
     final sentences = splitSentences(text);
     if (sentences.isEmpty) return null;
@@ -123,8 +137,7 @@ class AudioService {
     return files;
   }
 
-  /// Kayıtları sırayla çalar. Başarıyla tamamlanırsa ya da yeni bir konuşma
-  /// tarafından kesilirse true, oynatma hatası olursa false döner.
+  /// Eşleşen MP3 kayıtlarını sırayla oynatır; yeni bir speak() çağrısı geldiğinde erken durur.
   Future<bool> _playVoiceSequence(List<String> files, int token) async {
     try {
       for (final file in files) {
@@ -141,11 +154,13 @@ class AudioService {
     }
   }
 
-  /// Devam eden konuşmayı keser, sonra yeni metni seslendirir.
-  /// Sıra sayacı ve kısa bekleme ile hızlı tıklamalarda kilitlenmeyi önler.
+  // --- BÖLÜM: SESLENDİRME, SES EFEKTİ (SFX) VE KAYNAK TEMİZLİĞİ ---
+
+  /// Devam eden konuşmayı keser; önce hazır MP3 kayıtlarını arar, bulunamazsa cihaz TTS motoruna düşer.
   Future<void> speak(String text) async {
     if (text.trim().isEmpty) return;
 
+    // Sıra sayacı ve kısa bekleme ile hızlı tıklamalarda motor kilitlenmesini önler.
     final int token = ++_speakToken;
     await _safeStopTts();
     await _safeStopVoice();
@@ -153,6 +168,7 @@ class AudioService {
 
     if (token != _speakToken) return;
 
+    // Tüm cümleler hazır ses tablosunda varsa MP3 kayıtlarını sırayla oynatır.
     final files = voiceFilesFor(text);
     if (files != null) {
       await _initVoicePlayer();
@@ -160,6 +176,7 @@ class AudioService {
       if (ok || token != _speakToken) return;
     }
 
+    // Hazır kayıt yoksa (örn. dinamik Gemini ipuçları) cihazın Türkçe TTS sesiyle okur.
     try {
       await _flutterTts.speak(text);
     } catch (e) {
@@ -167,15 +184,14 @@ class AudioService {
     }
   }
 
-  /// Konuşmayı anında durdurur.
+  /// Hem TTS hem hazır kayıt oynatımını anında durdurur.
   Future<void> stopSpeaking() async {
     _speakToken++;
     await _safeStopTts();
     await _safeStopVoice();
   }
 
-  /// Ses efektini çalar. Örnek: playEffect('tap.mp3')
-  /// AssetSource yolu 'assets/' ile başlamaz; audioplayers bunu kendisi ekler.
+  /// Ayrı efekt kanalında assets/sounds/ altındaki .mp3 ses efektini çalar (örn. playEffect('tap.mp3')).
   Future<void> playEffect(String fileName) async {
     try {
       await _effectPlayer.stop();
@@ -185,8 +201,8 @@ class AudioService {
     }
   }
 
-  /// Ekran kapanırken kaynakları serbest bırakmak için (isteğe bağlı).
-  /// Ortak seslendirme oynatıcısı kapatılmaz, sadece durdurulur.
+  /// Ekran kapanırken konuşmayı durdurur ve yerel ses efekti oynatıcısını serbest bırakır.
+  /// Ortak seslendirme oynatıcısı kapatılmaz, yalnızca durdurulur.
   Future<void> dispose() async {
     _speakToken++;
     await _safeStopTts();

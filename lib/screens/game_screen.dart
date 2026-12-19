@@ -7,6 +7,9 @@ import 'passcode_screen.dart';
 import 'v2_document_viewer.dart';
 import 'victory_screen.dart';
 
+// --- BÖLÜM: MASAÜSTÜ VE MOBİL KAYDIRMA DAVRANIŞI ---
+
+/// PageView duvar dönüşünün hem dokunmatik ekranda hem fare/trackpad sürüklemesinde çalışmasını sağlar.
 class _RoomScrollBehavior extends MaterialScrollBehavior {
   const _RoomScrollBehavior();
 
@@ -19,8 +22,13 @@ class _RoomScrollBehavior extends MaterialScrollBehavior {
   };
 }
 
+// --- BÖLÜM: ANA OYUN EKRANI WİDGET TANIMI ---
+
+/// Dört duvarlı kaçış odası ekranı; görsel inceleme ve görme engelli sesli oyun modlarını birlikte yürütür.
 class GameScreen extends StatefulWidget {
+  // Ekranın başlangıçta görme engelli siyah ekran modunda açılıp açılmayacağını belirler.
   final bool initialBlindMode;
+  // Oyun içinde mod değiştirildiğinde ana ekranı güncel tutan senkronizasyon geri çağrısı.
   final ValueChanged<bool>? onBlindModeChanged;
 
   const GameScreen({
@@ -34,43 +42,66 @@ class GameScreen extends StatefulWidget {
 }
 
 class _GameScreenState extends State<GameScreen> {
+  // --- BÖLÜM: OYUN DURUMU VE ARAYÜZ DEĞİŞKENLERİ ---
+
+  // 360 derece sonsuz döngülü PageView için her iki yönde kaydırmaya elverişli başlangıç sayfa indeksi.
   static const int _initialPage = 4000;
+  // Geliştirme sırasında oransal tıklama alanlarını (hotspot) görsel çerçeveyle göstermek için bayrak.
   static const bool _showHotspotGuides = false;
+  // Üst/alt şerit ve envanter arayüzü için kütüphane renk paleti.
   static const Color _barDark = Color(0xFF0C0A08);
   static const Color _slotDark = Color(0xFF16120E);
   static const Color _warmBrass = Color(0xFFC29E5A);
   static const Color _warmAmber = Color(0xFFD4AD62);
   static const Color _ivoryCream = Color(0xFFEDE3D0);
 
+  // Seslendirme/efekt servisi ve yapay zekâ ipucu servisi örnekleri.
   final AudioService _audioService = AudioService();
   final GeminiService _geminiService = GeminiService();
+  // Oyunun 9 aşamalı bulmaca ilerlemesini takip eden aktif bayrak kümesi.
   final Set<String> _activeFlags = <String>{};
+  // Oyuncunun topladığı ve henüz kullanmadığı envanter eşyalarının ID listesi.
   final List<String> _inventoryIds = <String>[];
+  // Kilitlerde kullanılmak üzere envanterden seçili olan eşyanın ID'si.
   String? _selectedItemId;
+  // Dört duvar arasındaki 360 derece geçişi yöneten sayfa kontrolcüsü.
   late PageController _pageController;
 
+  // Aktif erişilebilirlik modu (true: tam siyah ekran ve sesli jest kontrolleri).
   late bool _isBlindMode;
+  // Oyuncunun duvarın yakın çekim (alt nesne) görünümünde olup olmadığını tutar.
   bool _isZoomedIn = false;
+  // Final çıkış kapısı açılış animasyonu sırasında tüm etkileşimleri kilitleyen bayrak.
   bool _isDoorOpening = false;
+  // Görsellerin didChangeDependencies içinde yalnızca bir kez ön belleğe alınmasını sağlar.
   bool _imagesPrecached = false;
+  // Sonsuz PageView'deki ham sayfa indeksi ve buna karşılık gelen 0–3 arası duvar indeksi.
   int _currentPage = _initialPage;
   int _currentWallIndex = 0;
+  // Görme engelli modda yakın çekimdeki aktif alt nesne indeksi.
   int _blindHotspotIndex = 0;
+  // Görme engelli modda yakın çekim kontrol özetinin yalnızca ilk girişte okunmasını sağlar.
   bool _hasHeardBlindZoomHint = false;
+  // Gemini ipucu isteği sürerken üst üste istek atılmasını engelleyen yükleme bayrağı.
   bool _isHintLoading = false;
+  // Standart görsel modda sahne altında geçici olarak gösterilen ipucu ve durum bildirim metinleri.
   String? _visualHintBanner;
   String? _statusBannerText;
 
+  /// Oyuncunun şu an karşısında durduğu duvar modelini döner.
   V2Wall get _currentWall => V2GameData.walls[_currentWallIndex];
 
+  /// Mevcut duvar ve aktif ilerleme bayraklarına göre etkileşime açık hotspot listesini döner.
   List<V2Hotspot> _currentActiveHotspots() =>
       V2GameData.getActiveHotspots(_currentWall.id, _activeFlags);
 
+  /// Görme engelli modda nesne sayısı değiştiğinde indeksin liste sınırları dışına taşmasını engeller.
   int _safeBlindHotspotIndex(List<V2Hotspot> hotspots) {
     if (hotspots.isEmpty) return 0;
     return _blindHotspotIndex.clamp(0, hotspots.length - 1);
   }
 
+  /// Yakın çekime girildiğinde veya görme engelli moda geçildiğinde ilk nesne özet metnini üretir.
   String _formatHotspotIntro(List<V2Hotspot> hotspots) {
     final first = hotspots.first;
     if (hotspots.length == 1) {
@@ -79,6 +110,8 @@ class _GameScreenState extends State<GameScreen> {
     return 'Önünde ${hotspots.length} öğe var. İlk öğe: ${first.name}. '
         '${first.blindDescription}';
   }
+
+  // --- BÖLÜM: YAŞAM DÖNGÜSÜ VE GÖRSEL ÖN YÜKLEME ---
 
   @override
   void initState() {
@@ -97,6 +130,7 @@ class _GameScreenState extends State<GameScreen> {
     }
   }
 
+  /// Geçişlerde siyah kare veya gecikme oluşmaması için tüm oda, yakın çekim, belge ve ikon görsellerini ön belleğe alır.
   Future<void> _precacheV2Assets() async {
     const List<String> assetPaths = [
       V2GameData.wallDeskImage,
@@ -129,6 +163,7 @@ class _GameScreenState extends State<GameScreen> {
     }
   }
 
+  /// Ses servisini başlatır ve seçili moda uygun açılış hikâyesini bir kez seslendirir.
   Future<void> _initAudioAndSpeakIntro() async {
     await _audioService.init();
     if (!mounted) return;
@@ -145,6 +180,9 @@ class _GameScreenState extends State<GameScreen> {
     super.dispose();
   }
 
+  // --- BÖLÜM: 360° DUVAR GEÇİŞİ, YAKIN ÇEKİM (ZOOM) VE MOD DEĞİŞTİRME ---
+
+  /// Görsel modda PageView kaydırıldığında aktif duvar indeksini günceller ve tıklama sesi çalar.
   void _onVisualPageChanged(int page) {
     final newIndex = page % V2GameData.walls.length;
     setState(() {
@@ -155,6 +193,7 @@ class _GameScreenState extends State<GameScreen> {
     _audioService.playEffect(V2GameData.sfxTap);
   }
 
+  /// Yan ok butonlarıyla bir önceki veya bir sonraki duvara yumuşak animasyonla döner.
   void _turnVisualWall(int delta) {
     if (_isZoomedIn || !_pageController.hasClients) return;
     _pageController.animateToPage(
@@ -164,6 +203,7 @@ class _GameScreenState extends State<GameScreen> {
     );
   }
 
+  /// Ana nesne hitbox'ına dokunulduğunda ilgili duvarın yakın çekim görünümüne geçer.
   void _enterZoom() {
     if (_isZoomedIn) return;
     _audioService.playEffect(V2GameData.sfxTap);
@@ -174,6 +214,7 @@ class _GameScreenState extends State<GameScreen> {
     });
   }
 
+  /// Yakın çekimden çıkarak tekrar 360° duvar görünümüne döner.
   void _exitZoom() {
     if (!_isZoomedIn || _isDoorOpening) return;
     _audioService.playEffect(V2GameData.sfxTap);
@@ -183,6 +224,7 @@ class _GameScreenState extends State<GameScreen> {
     });
   }
 
+  /// Yakın çekimde aşağı doğru hızlı kaydırma hareketiyle oda görünümüne dönüşü tetikler.
   void _onCloseupVerticalDragEnd(DragEndDetails details) {
     if (_isDoorOpening) return;
     final double velocity = details.primaryVelocity ?? 0;
@@ -191,6 +233,7 @@ class _GameScreenState extends State<GameScreen> {
     }
   }
 
+  /// Üst HUD butonundan görme engelli siyah ekran moduna geçer ve mevcut konumu seslendirir.
   void _enterBlindModeFromHud() {
     if (_isDoorOpening) return;
     final hotspots = _currentActiveHotspots();
@@ -218,6 +261,7 @@ class _GameScreenState extends State<GameScreen> {
     }
   }
 
+  /// Görme engelli moddan standart görsel moda döner; PageController'ı mevcut duvarla eşler.
   void _exitBlindMode() {
     _audioService.playEffect(V2GameData.sfxTap);
     _audioService.stopSpeaking();
@@ -231,6 +275,7 @@ class _GameScreenState extends State<GameScreen> {
     widget.onBlindModeChanged?.call(false);
   }
 
+  /// Görsel modda sahne altındaki kısa durum bildirim bandını günceller.
   void _showVisualStatus(String message) {
     setState(() {
       _visualHintBanner = null;
@@ -238,11 +283,13 @@ class _GameScreenState extends State<GameScreen> {
     });
   }
 
-  // --- Hotspot Etkileşimleri (Standart Görsel Mod) ---
+  // --- BÖLÜM: NESNE ETKİLEŞİMLERİ, ENVANTER VE BULMACA ZİNCİRİ (GÖRSEL MOD) ---
 
+  /// Yakın çekimdeki bir nesne hitbox'ına dokunulduğunda ilgili bulmaca adımını işletir.
   Future<void> _onHotspotTapped(V2Hotspot hs) async {
     if (_isDoorOpening) return;
     switch (hs.id) {
+      // Kapanış notu: belge penceresini açar ve mektup okundu bayrağını işaretler.
       case 'hs_letter':
         setState(() {
           _activeFlags.add(V2GameData.flagLetterRead);
@@ -260,6 +307,7 @@ class _GameScreenState extends State<GameScreen> {
         );
         break;
 
+      // Gaz lambası: ilk dokunuşta lambayı kaldırarak altındaki pirinç anahtarı açığa çıkarır.
       case 'hs_lamp':
         if (!_activeFlags.contains(V2GameData.flagLampLifted)) {
           setState(() {
@@ -273,6 +321,7 @@ class _GameScreenState extends State<GameScreen> {
         }
         break;
 
+      // Küçük pirinç anahtar: envantere eklenir ve masa görseli boş hale geçer.
       case 'hs_brass_key':
         setState(() {
           _activeFlags.add(V2GameData.flagBrassKeyTaken);
@@ -284,6 +333,7 @@ class _GameScreenState extends State<GameScreen> {
         _showVisualStatus(V2GameData.fbBrassKeyTakenVisual);
         break;
 
+      // Kitap dolabı kilidi: yalnızca envanterden pirinç anahtar seçiliyse açılır.
       case 'hs_cabinet_lock':
         if (_selectedItemId == V2GameData.itemBrassKey) {
           setState(() {
@@ -306,6 +356,7 @@ class _GameScreenState extends State<GameScreen> {
         }
         break;
 
+      // Eski deri kitap: kuruluş kaydını ve eğik kurşun kalem kenar notunu açar.
       case 'hs_book':
         setState(() {
           _activeFlags.add(V2GameData.flagBookRead);
@@ -324,6 +375,7 @@ class _GameScreenState extends State<GameScreen> {
         );
         break;
 
+      // Yaldızlı tablo: menteşesi üzerinde yana açılarak gizli çelik kasayı ortaya çıkarır.
       case 'hs_painting':
         setState(() {
           _activeFlags.add(V2GameData.flagPaintingOpened);
@@ -332,10 +384,12 @@ class _GameScreenState extends State<GameScreen> {
         _showVisualStatus(V2GameData.fbPaintingOpenedVisual);
         break;
 
+      // Çelik kasa şifre mekanizması: 4 haneli şifre ekranına (PasscodeScreen) yönlendirir.
       case 'hs_safe_dial':
         await _openSafePasscode();
         break;
 
+      // Büyük demir anahtar: açılan kasadan alınıp envantere eklenir.
       case 'hs_iron_key':
         setState(() {
           _activeFlags.add(V2GameData.flagIronKeyTaken);
@@ -347,6 +401,7 @@ class _GameScreenState extends State<GameScreen> {
         _showVisualStatus(V2GameData.fbIronKeyTakenVisual);
         break;
 
+      // Çıkış kapısı kilidi: büyük demir anahtar seçiliyse kapı açılış sekansını başlatır.
       case 'hs_door_lock':
         if (_selectedItemId == V2GameData.itemIronKey) {
           setState(() {
@@ -358,6 +413,7 @@ class _GameScreenState extends State<GameScreen> {
             _visualHintBanner = null;
           });
           _audioService.playEffect(V2GameData.sfxDoorOpen);
+          // Tam ekran kapı açılış animasyonunun tamamlanmasını bekleyip zafer ekranına geçer.
           await Future<void>.delayed(const Duration(milliseconds: 1500));
           if (!mounted) return;
           await _openVictoryScreen(useFadeTransition: true);
@@ -376,7 +432,11 @@ class _GameScreenState extends State<GameScreen> {
     }
   }
 
+  // --- BÖLÜM: ŞİFRE EKRANI, ZAFER EKRANI VE OYUN SIFIRLAMA YÖNLENDİRMELERİ ---
+
+  /// Çelik kasa şifre ekranını açar; dönen sonuca göre kasayı açar veya çıkış geri bildirimi verir.
   Future<void> _openSafePasscode() async {
+    // Görme engelli modda parlamasız geçiş için sıfır süreli opak rota kullanılır.
     final Route<bool> route = _isBlindMode
         ? PageRouteBuilder<bool>(
             opaque: true,
@@ -422,7 +482,9 @@ class _GameScreenState extends State<GameScreen> {
     }
   }
 
+  /// Zafer ekranını açar; dönen aksiyona göre oyunu sıfırlar veya ana menüye döner.
   Future<void> _openVictoryScreen({bool useFadeTransition = false}) async {
+    // Görme engelli modda sıfır süreli geçiş, görsel modda yumuşak solma geçişi uygulanır.
     final Route<String> route = _isBlindMode
         ? PageRouteBuilder<String>(
             opaque: true,
@@ -481,6 +543,7 @@ class _GameScreenState extends State<GameScreen> {
     }
   }
 
+  /// Tüm bayrakları, envanteri, duvar konumunu ve animasyon durumlarını başlangıç haline döndürür.
   void _resetGame() {
     setState(() {
       _activeFlags.clear();
@@ -504,6 +567,7 @@ class _GameScreenState extends State<GameScreen> {
     );
   }
 
+  /// Görsel modda alt envanter yuvasına dokunulduğunda ilgili eşyayı seçer veya seçimi kaldırır.
   void _onInventorySlotTap(V2Item item) {
     if (_isDoorOpening) return;
     _audioService.playEffect(V2GameData.sfxTap);
@@ -512,17 +576,20 @@ class _GameScreenState extends State<GameScreen> {
     });
   }
 
-  // --- Görme Engelli Modu (Çok Katmanlı 360° Siyah Ekran) ---
+  // --- BÖLÜM: GÖRME ENGELLİ MODU JEST YÖNETİMİ VE ÇOK KATMANLI ETKİLEŞİM ---
 
+  /// Görme engelli modda dikey kaydırma: yukarı kaydırma envanteri dolaşır, aşağı kaydırma yakın çekimden çıkar.
   void _onBlindVerticalDragEnd(DragEndDetails details) {
     final double? velocity = details.primaryVelocity;
     if (velocity == null) return;
 
+    // Yukarı kaydırma: cepteki eşyalar arasında döngüsel seçim yapar.
     if (velocity < -300) {
       _cycleBlindInventory();
       return;
     }
 
+    // Aşağı kaydırma: yakın çekimden oda görünümüne döner; zaten odadaysa kısa yönlendirme okur.
     if (velocity > 300) {
       if (_isZoomedIn) {
         setState(() {
@@ -541,6 +608,7 @@ class _GameScreenState extends State<GameScreen> {
     }
   }
 
+  /// Görme engelli modda cepteki eşyalar arasında sırayla seçim yapar ve seçilen eşyayı seslendirir.
   void _cycleBlindInventory() {
     _audioService.playEffect(V2GameData.sfxTap);
     if (_inventoryIds.isEmpty) {
@@ -566,12 +634,14 @@ class _GameScreenState extends State<GameScreen> {
     _audioService.speak('Cebinden seçtin: $itemName.$extraPrompt');
   }
 
+  /// Görme engelli modda yatay kaydırma: oda görünümünde duvarlar, yakın çekimde alt nesneler arasında sessizce geçer.
   void _onBlindSwipe(DragEndDetails details) {
     final velocity = details.primaryVelocity ?? 0;
     if (velocity.abs() < 100) return;
 
     final int delta = velocity < 0 ? 1 : -1;
 
+    // Yakın çekim katmanında aktif alt nesneler arasında döngüsel geçiş yapar.
     if (_isZoomedIn) {
       final hotspots = _currentActiveHotspots();
       _audioService.stopSpeaking();
@@ -586,6 +656,7 @@ class _GameScreenState extends State<GameScreen> {
       return;
     }
 
+    // Oda katmanında 4 duvar arasında 360° döngüsel geçiş yapar ve mevcut konuşmayı keser.
     final wallCount = V2GameData.walls.length;
     setState(() {
       _currentPage += delta;
@@ -595,6 +666,7 @@ class _GameScreenState extends State<GameScreen> {
     _audioService.playEffect(V2GameData.sfxTap);
   }
 
+  /// Görme engelli modda tek dokunuş: bulunulan duvarın veya seçili alt nesnenin güncel betimlemesini seslendirir.
   void _onBlindSingleTap() {
     _audioService.playEffect(V2GameData.sfxTap);
     if (_isZoomedIn) {
@@ -618,9 +690,11 @@ class _GameScreenState extends State<GameScreen> {
     );
   }
 
+  /// Görme engelli modda çift dokunuş: odadaysa duvara yaklaşır, yakın çekimdeyse aktif nesneyle etkileşime girer.
   Future<void> _onBlindDoubleTap() async {
     final hotspots = _currentActiveHotspots();
 
+    // Katman 1 (Oda): aktif nesne varsa yakın incelemeye girer ve ilk öğeyi duyurur.
     if (!_isZoomedIn) {
       if (hotspots.isEmpty) {
         _audioService.playEffect(V2GameData.sfxTap);
@@ -647,6 +721,7 @@ class _GameScreenState extends State<GameScreen> {
       return;
     }
 
+    // Katman 2 (Yakın inceleme): seçili hotspot ile etkileşimi çalıştırır.
     if (hotspots.isEmpty) {
       _audioService.playEffect(V2GameData.sfxTap);
       _audioService.speak(V2GameData.fbNothingLeft);
@@ -660,8 +735,10 @@ class _GameScreenState extends State<GameScreen> {
     await _onBlindHotspotInteract(hotspots[safeIdx]);
   }
 
+  /// Görme engelli modda seçili alt nesnenin bulmaca etkileşimini ve sesli geri bildirimini yürütür.
   Future<void> _onBlindHotspotInteract(V2Hotspot hs) async {
     switch (hs.id) {
+      // Kapanış notu: sesli okuma metnini doğrudan dinletir.
       case 'hs_letter':
         setState(() {
           _activeFlags.add(V2GameData.flagLetterRead);
@@ -672,6 +749,7 @@ class _GameScreenState extends State<GameScreen> {
         );
         break;
 
+      // Gaz lambası: ilk etkileşimde lambayı kaldırıp alttaki pirinç anahtarı erişilebilir kılar.
       case 'hs_lamp':
         if (!_activeFlags.contains(V2GameData.flagLampLifted)) {
           setState(() {
@@ -685,6 +763,7 @@ class _GameScreenState extends State<GameScreen> {
         }
         break;
 
+      // Küçük pirinç anahtar: cebe alınır ve nesne indeksi güvenli aralığa güncellenir.
       case 'hs_brass_key':
         setState(() {
           _activeFlags.add(V2GameData.flagBrassKeyTaken);
@@ -698,6 +777,7 @@ class _GameScreenState extends State<GameScreen> {
         _audioService.speak(V2GameData.fbBrassKeyTakenBlind);
         break;
 
+      // Kitap dolabı kilidi: cepten pirinç anahtar seçiliyse dolabı açar.
       case 'hs_cabinet_lock':
         if (_selectedItemId == V2GameData.itemBrassKey) {
           setState(() {
@@ -723,6 +803,7 @@ class _GameScreenState extends State<GameScreen> {
         }
         break;
 
+      // Eski deri kitap: kuruluş kaydını ve kenar notunu seslendirir.
       case 'hs_book':
         setState(() {
           _activeFlags.add(V2GameData.flagBookRead);
@@ -733,6 +814,7 @@ class _GameScreenState extends State<GameScreen> {
         );
         break;
 
+      // Yaldızlı tablo: yana açılarak arkasındaki şifreli çelik kasayı ortaya çıkarır.
       case 'hs_painting':
         setState(() {
           _activeFlags.add(V2GameData.flagPaintingOpened);
@@ -742,10 +824,12 @@ class _GameScreenState extends State<GameScreen> {
         _audioService.speak(V2GameData.fbPaintingOpenedBlind);
         break;
 
+      // Çelik kasa: görme engelli sesli şifre çarkını (PasscodeScreen) açar.
       case 'hs_safe_dial':
         await _openSafePasscode();
         break;
 
+      // Büyük demir anahtar: cebe alınır ve kasada nesne kalmadığı için oda görünümüne dönülür.
       case 'hs_iron_key':
         setState(() {
           _activeFlags.add(V2GameData.flagIronKeyTaken);
@@ -759,6 +843,7 @@ class _GameScreenState extends State<GameScreen> {
         _audioService.speak(V2GameData.fbIronKeyTakenBlind);
         break;
 
+      // Çıkış kapısı kilidi: büyük demir anahtar seçiliyse doğrudan zafer ekranına geçer.
       case 'hs_door_lock':
         if (_selectedItemId == V2GameData.itemIronKey) {
           setState(() {
@@ -782,8 +867,10 @@ class _GameScreenState extends State<GameScreen> {
     }
   }
 
-  // --- Gemini V2 İpucu ---
+  // --- BÖLÜM: GEMİNİ YAPAY ZEKÂ İPUCU ENTEGRASYONU ---
 
+  /// Mevcut konum, ilerleme bayrakları ve envantere göre Gemini servisinden ipucu ister;
+  /// görsel modda ipucu kartında gösterir, görme engelli modda seslendirir.
   Future<void> _requestHint() async {
     if (_isHintLoading || _isDoorOpening) return;
 
@@ -831,6 +918,7 @@ class _GameScreenState extends State<GameScreen> {
     }
   }
 
+  /// Görseller yüklenemediğinde yedek önizleme kartında kullanılacak duvar ikonunu döner.
   IconData _iconForWall(String wallId) {
     switch (wallId) {
       case V2GameData.wallDesk:
@@ -846,8 +934,11 @@ class _GameScreenState extends State<GameScreen> {
     }
   }
 
+  // --- BÖLÜM: ANA EKRAN YERLEŞİMİ VE KAPI AÇILIŞ GEÇİŞ KATMANI ---
+
   @override
   Widget build(BuildContext context) {
+    // Görme engelli modda tam siyah jest ekranı, görsel modda üst HUD + 9:16 sahne + alt envanter düzeni kurulur.
     final Widget screen = _isBlindMode
         ? _buildBlindView()
         : Scaffold(
@@ -855,6 +946,7 @@ class _GameScreenState extends State<GameScreen> {
             body: Stack(
               fit: StackFit.expand,
               children: [
+                // Üst şerit, ortalanmış 9:16 sahne ve alt envanter şeridi sabit dikey düzende tutulur.
                 SafeArea(
                   child: Column(
                     children: [
@@ -864,11 +956,13 @@ class _GameScreenState extends State<GameScreen> {
                     ],
                   ),
                 ),
+                // Çıkış kapısı açıldığında tüm ekranı sıçramasız örten tam ekran geçiş katmanı.
                 _buildDoorOpeningOverlay(),
               ],
             ),
           );
 
+    // Donanım/jest geri tuşuyla çıkıldığında aktif modun ana ekranla senkronize edilmesini sağlar.
     return PopScope(
       canPop: true,
       onPopInvokedWithResult: (didPop, result) {
@@ -880,6 +974,7 @@ class _GameScreenState extends State<GameScreen> {
     );
   }
 
+  /// Final çıkış kapısı açıldığında siyah zemin üzerinde zafer görselini tam ekran eriterek yakınlaştırır.
   Widget _buildDoorOpeningOverlay() {
     return Positioned.fill(
       child: IgnorePointer(
@@ -910,6 +1005,9 @@ class _GameScreenState extends State<GameScreen> {
     );
   }
 
+  // --- BÖLÜM: 9:16 ODA SAHNESİ, 360° DUVAR VE YAKIN ÇEKİM KATMANLARI ---
+
+  /// Kalan dikey alanı maksimum verimle dolduran 9:16 oranlı oda sahnesi; duvar, yakın çekim, yan oklar ve bildirimleri taşır.
   Widget _buildStageArea() {
     return Container(
       color: Colors.black,
@@ -920,6 +1018,7 @@ class _GameScreenState extends State<GameScreen> {
           child: Stack(
             fit: StackFit.expand,
             children: [
+              // Alt katman: 4 duvar arasında 360 derece sonsuz döngülü PageView.
               IgnorePointer(
                 ignoring: _isZoomedIn,
                 child: ScrollConfiguration(
@@ -938,6 +1037,7 @@ class _GameScreenState extends State<GameScreen> {
                   ),
                 ),
               ),
+              // Yakın çekim katmanı: duvar görünümünden yakın incelemeye yumuşak ölçek + solma ile geçer.
               AnimatedSwitcher(
                 duration: const Duration(milliseconds: 300),
                 switchInCurve: Curves.easeOutCubic,
@@ -958,10 +1058,12 @@ class _GameScreenState extends State<GameScreen> {
                     ? _buildCloseupScene(_currentWall)
                     : const SizedBox.shrink(key: ValueKey('room_mode')),
               ),
+              // Oda görünümündeyken sağ ve sol kenarda duran duvar döndürme okları.
               if (!_isZoomedIn && !_isDoorOpening)
                 _buildEdgeTurnArrow(isLeft: true),
               if (!_isZoomedIn && !_isDoorOpening)
                 _buildEdgeTurnArrow(isLeft: false),
+              // Etkileşim geri bildirimi veya Gemini ipucu metni varsa sahnenin alt kenarında yüzer kart olarak gösterilir.
               if (!_isDoorOpening &&
                   (_statusBannerText != null || _visualHintBanner != null))
                 Positioned(
@@ -987,12 +1089,16 @@ class _GameScreenState extends State<GameScreen> {
     );
   }
 
+  // --- BÖLÜM: GÖRME ENGELLİ MOD ARAYÜZÜ ---
+
+  /// Görme engelli mod arayüzü: tüm ekranı kaplayan siyah jest yüzeyi ve sağ üstte görsel moda dönüş ikonu.
   Widget _buildBlindView() {
     return Scaffold(
       backgroundColor: Colors.black,
       body: Stack(
         fit: StackFit.expand,
         children: [
+          // Tüm dokunma ve kaydırma jestlerini (yatay, dikey, tek tık, çift tık, uzun basma) yakalar.
           GestureDetector(
             behavior: HitTestBehavior.opaque,
             onHorizontalDragEnd: _onBlindSwipe,
@@ -1002,6 +1108,7 @@ class _GameScreenState extends State<GameScreen> {
             onLongPress: _requestHint,
             child: const SizedBox.expand(),
           ),
+          // Sağ üst köşede standart görsel moda geçiş için düşük kontrastlı çıkış butonu.
           SafeArea(
             child: Align(
               alignment: Alignment.topRight,
@@ -1024,6 +1131,7 @@ class _GameScreenState extends State<GameScreen> {
     );
   }
 
+  /// Duvarlar arası kaydırma sırasında perspektif dönüşü, hafif küçülme ve karanlık geçiş efekti uygular.
   Widget _buildAnimatedWallPage(int pageIndex, V2Wall wall) {
     return AnimatedBuilder(
       animation: _pageController,
@@ -1067,6 +1175,7 @@ class _GameScreenState extends State<GameScreen> {
     );
   }
 
+  /// Tek bir duvarın oda görselini çizer ve LayoutBuilder ile yalnızca ana nesnenin oransal yaklaşma alanını yerleştirir.
   Widget _buildWallScene(V2Wall wall) {
     final V2Hotspot? wallHotspot = V2GameData.getWallHotspot(wall.id);
 
@@ -1078,6 +1187,7 @@ class _GameScreenState extends State<GameScreen> {
         return Stack(
           fit: StackFit.expand,
           children: [
+            // Ana duvar görseli; eksikse yedek önizleme kartına düşer.
             Image.asset(
               wall.wallImagePath,
               fit: BoxFit.cover,
@@ -1087,6 +1197,7 @@ class _GameScreenState extends State<GameScreen> {
                 return _buildFallbackWallPreview(wall);
               },
             ),
+            // Yan kenarlara derinlik katan hafif yatay vinyet.
             const IgnorePointer(
               child: DecoratedBox(
                 decoration: BoxDecoration(
@@ -1104,6 +1215,7 @@ class _GameScreenState extends State<GameScreen> {
                 ),
               ),
             ),
+            // Üst ve alt kenarları yumuşatan hafif dikey vinyet.
             const IgnorePointer(
               child: DecoratedBox(
                 decoration: BoxDecoration(
@@ -1121,6 +1233,7 @@ class _GameScreenState extends State<GameScreen> {
                 ),
               ),
             ),
+            // Yalnızca ana nesneyi (masa, dolap, tablo veya kapı) kapsayan oransal yakınlaşma kutusu.
             if (wallHotspot != null)
               Positioned(
                 left: w * wallHotspot.x,
@@ -1141,6 +1254,7 @@ class _GameScreenState extends State<GameScreen> {
     );
   }
 
+  /// Aktif bayraklara göre duvarın güncel yakın çekim görselini ve etkileşimli alt nesne hitbox'larını çizer.
   Widget _buildCloseupScene(V2Wall wall) {
     final String displayedImagePath = V2GameData.getCloseupImagePath(
       wall.id,
@@ -1168,6 +1282,7 @@ class _GameScreenState extends State<GameScreen> {
             return Stack(
               fit: StackFit.expand,
               children: [
+                // Durum değiştikçe eski görselin üzerine yenisini siyah flaş olmadan eriten çapraz geçiş.
                 AnimatedSwitcher(
                   duration: const Duration(milliseconds: 350),
                   switchInCurve: Curves.easeOut,
@@ -1201,6 +1316,7 @@ class _GameScreenState extends State<GameScreen> {
                     ),
                   ),
                 ),
+                // Yakın çekim üst/alt kenar yumuşatma vinyeti.
                 const IgnorePointer(
                   child: DecoratedBox(
                     decoration: BoxDecoration(
@@ -1218,6 +1334,7 @@ class _GameScreenState extends State<GameScreen> {
                     ),
                   ),
                 ),
+                // Aktif her alt nesne için 0.0–1.0 oranlarından hesaplanan etkileşimli Positioned kutular.
                 if (!_isDoorOpening)
                   for (final hs in hotspots)
                     Positioned(
@@ -1241,6 +1358,7 @@ class _GameScreenState extends State<GameScreen> {
     );
   }
 
+  /// Yakın çekim görseli yüklenemediğinde duvar yedeği üzerinde durum etiketini gösterir.
   Widget _buildFallbackCloseupPreview(V2Wall wall, String stateLabel) {
     return Stack(
       fit: StackFit.expand,
@@ -1277,6 +1395,7 @@ class _GameScreenState extends State<GameScreen> {
     );
   }
 
+  /// Geliştirme/hata ayıklama amacıyla hotspot sınırlarını çerçeve ve isim etiketiyle çizer.
   Widget _buildHotspotGuide(V2Hotspot hs) {
     return Container(
       decoration: BoxDecoration(
@@ -1310,6 +1429,7 @@ class _GameScreenState extends State<GameScreen> {
     );
   }
 
+  /// Duvar görseli bulunamadığında arka plan + kare nesne kartı şeklinde yedek görünüm üretir.
   Widget _buildFallbackWallPreview(V2Wall wall) {
     return Stack(
       fit: StackFit.expand,
@@ -1393,6 +1513,9 @@ class _GameScreenState extends State<GameScreen> {
     );
   }
 
+  // --- BÖLÜM: ÜST BİLGİ ÇUBUĞU (HUD), YAN OKLAR, ALT ENVANTER VE BİLDİRİM KARTLARI ---
+
+  /// Sahne dışındaki sabit üst şerit: solda ana menüye dönüş, ortada alan adı ve 4 duvar göstergesi, sağda ipucu ve mod butonları.
   Widget _buildTopBar() {
     return Container(
       height: 54,
@@ -1415,6 +1538,7 @@ class _GameScreenState extends State<GameScreen> {
             child: Stack(
               alignment: Alignment.center,
               children: [
+                // Oda görünümündeyken ana menüye dönen geri ikonu (yakın çekimde karışıklığı önlemek için gizlenir).
                 if (!_isZoomedIn)
                   Align(
                     alignment: Alignment.centerLeft,
@@ -1431,6 +1555,7 @@ class _GameScreenState extends State<GameScreen> {
                       ),
                     ),
                   ),
+                // Merkez başlık bloğu: aktif bölüm adı ve 4 duvar konum göstergesi / yakın inceleme etiketi.
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 88.0),
                   child: Column(
@@ -1485,6 +1610,7 @@ class _GameScreenState extends State<GameScreen> {
                     ],
                   ),
                 ),
+                // Sağ eylem ikonları: Gemini ipucu ampul butonu ve görme engelli moda geçiş göz butonu.
                 Align(
                   alignment: Alignment.centerRight,
                   child: Row(
@@ -1538,6 +1664,7 @@ class _GameScreenState extends State<GameScreen> {
     );
   }
 
+  /// Oda görünümünde sol veya sağ kenara yaslı, sahneyi kapatmayan çerçevesiz duvar döndürme oku.
   Widget _buildEdgeTurnArrow({required bool isLeft}) {
     return Align(
       alignment: isLeft ? Alignment.centerLeft : Alignment.centerRight,
@@ -1563,6 +1690,7 @@ class _GameScreenState extends State<GameScreen> {
     );
   }
 
+  /// Sahne dışındaki sabit alt şerit: yakın çekimde "Odaya Dön" butonu, 4 envanter yuvası ve seçili eşya etiketi.
   Widget _buildBottomBar() {
     final V2Item? selectedItem = _selectedItemId == null
         ? null
@@ -1586,16 +1714,19 @@ class _GameScreenState extends State<GameScreen> {
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
+                // Dar ekranlarda taşmayı önlemek için satırı FittedBox ile sarmalar.
                 FittedBox(
                   fit: BoxFit.scaleDown,
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
+                      // Yakın çekimdeyken envanter yuvalarının soluna yerleşen geri dönüş butonu.
                       if (_isZoomedIn) ...[
                         _buildReturnToRoomButton(),
                         const SizedBox(width: 12),
                       ],
+                      // Sabit 4 yuvalı envanter dizilimi.
                       ...List.generate(4, (slotIndex) {
                         final V2Item? item = slotIndex < _inventoryIds.length
                             ? V2GameData.getItemById(_inventoryIds[slotIndex])
@@ -1608,6 +1739,7 @@ class _GameScreenState extends State<GameScreen> {
                     ],
                   ),
                 ),
+                // Bir eşya seçiliyse yuva satırının altında adını gösterir.
                 if (selectedItem != null)
                   Padding(
                     padding: const EdgeInsets.only(top: 4.0),
@@ -1631,6 +1763,7 @@ class _GameScreenState extends State<GameScreen> {
     );
   }
 
+  /// Tek bir envanter yuvasını (boş, dolu veya seçili) çizer; dolu yuvaya tek tık seçimi açıp kapatır.
   Widget _buildInventorySlot(V2Item? item) {
     final bool isSelected = item != null && _selectedItemId == item.id;
 
@@ -1674,6 +1807,7 @@ class _GameScreenState extends State<GameScreen> {
                   child: Stack(
                     fit: StackFit.expand,
                     children: [
+                      // Eşya ikonu; görsel yoksa anahtar türüne göre vektörel ikon yedeği gösterilir.
                       Image.asset(
                         item.iconPath,
                         fit: BoxFit.cover,
@@ -1706,6 +1840,7 @@ class _GameScreenState extends State<GameScreen> {
     );
   }
 
+  /// Yakın çekimden oda görünümüne dönüş sağlayan alt şerit butonu.
   Widget _buildReturnToRoomButton() {
     return Material(
       color: _slotDark,
@@ -1750,6 +1885,7 @@ class _GameScreenState extends State<GameScreen> {
     );
   }
 
+  /// Nesne etkileşimleri sonrasında sahne altında beliren ve dokunularak kapatılabilen durum bilgi kartı.
   Widget _buildStatusBannerCard() {
     return GestureDetector(
       onTap: () => setState(() => _statusBannerText = null),
@@ -1783,6 +1919,7 @@ class _GameScreenState extends State<GameScreen> {
     );
   }
 
+  /// Gemini servisinden gelen ipucunu veya yükleniyor mesajını gösteren kapatılabilir kart.
   Widget _buildHintBannerCard() {
     return Container(
       padding: const EdgeInsets.fromLTRB(14, 11, 6, 11),

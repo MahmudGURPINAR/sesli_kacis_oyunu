@@ -1,16 +1,26 @@
 import 'package:flutter/material.dart';
 
+// --- BÖLÜM: ANTİKA BELGE VE KİTAP OKUMA PENCERESİ ---
+
+/// Mektup (Kapanış Notu) ve kitap sayfasını (Kuruluş Kaydı) 9:16 antika kâğıt dokusu üzerinde
+/// taşmasız biçimde gösteren diyalog bileşeni.
 class V2DocumentViewer extends StatelessWidget {
+  // Kâğıt/kitap arka plan görsellerinin doğal 9:16 en-boy oranı.
   static const double _naturalAspectRatio = 9 / 16;
+  // Kapatma butonu ve kâğıt üzeri mürekkep/kurşun kalem renk sabitleri.
   static const Color _ivoryCream = Color(0xFFEDE3D0);
   static const Color _inkColor = Color(0xFF23160C);
   static const Color _pencilColor = Color(0xFF473F37);
 
+  // Belge başlığı, ana gövde metni ve arka plan görsel yolu.
   final String title;
   final String body;
   final String bgImagePath;
+  // true ise kitap sayfası (sol cilt payı ve eğik kenar notu), false ise mektup kâğıdı düzeni uygulanır.
   final bool isBook;
+  // Kitap sayfasının alt sağ köşesine kurşun kalemle basılan opsiyonel kenar notu.
   final String? marginNote;
+  // Belge kapatıldığında tıklama sesini tetikleyen geri çağrı.
   final VoidCallback onCloseTap;
 
   const V2DocumentViewer({
@@ -23,6 +33,9 @@ class V2DocumentViewer extends StatelessWidget {
     required this.onCloseTap,
   });
 
+  // --- BÖLÜM: DİYALOG AÇMA VE KAPATMA YÖNETİMİ ---
+
+  /// Belgeyi koyu karartmalı arka plan üzerinde yumuşak ölçek + solma animasyonuyla açar.
   static Future<void> show({
     required BuildContext context,
     required String title,
@@ -32,6 +45,7 @@ class V2DocumentViewer extends StatelessWidget {
     String? marginNote,
     required VoidCallback onCloseTap,
   }) async {
+    // Dış dokunuş, geri tuşu veya "Kapat" butonu sonrası kapatma sesinin yalnızca bir kez çalınmasını sağlar.
     bool closeNotified = false;
     void notifyCloseOnce() {
       if (closeNotified) return;
@@ -74,13 +88,17 @@ class V2DocumentViewer extends StatelessWidget {
     notifyCloseOnce();
   }
 
+  /// Kapatma geri çağrısını çalıştırır ve belge penceresini yığından çıkarır.
   void _handleClose(BuildContext context) {
     onCloseTap();
     Navigator.of(context).pop();
   }
 
+  // --- BÖLÜM: EKRAN YERLEŞİMİ VE KAPATMA BUTONU ---
+
   @override
   Widget build(BuildContext context) {
+    // Dış boşluğa dokunulduğunda diyalogu kapatır; belge kartı ve buton üzerindeki dokunuşlar yutulur.
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: () => _handleClose(context),
@@ -89,6 +107,7 @@ class V2DocumentViewer extends StatelessWidget {
         child: SafeArea(
           child: LayoutBuilder(
             builder: (context, constraints) {
+              // Ekran genişliğine ve yüksekliğine göre doğal 9:16 oranı koruyarak kart boyutunu hesaplar.
               final double maxAvailW = (constraints.maxWidth - 36).clamp(
                 180.0,
                 420.0,
@@ -109,6 +128,7 @@ class V2DocumentViewer extends StatelessWidget {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
+                    // Belge kâğıdı kartı; üzerine dokunulduğunda dış kapatma tetiklenmez.
                     GestureDetector(
                       behavior: HitTestBehavior.opaque,
                       onTap: () {},
@@ -119,6 +139,7 @@ class V2DocumentViewer extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(height: 14),
+                    // Belgeyi kapatan sade alt "Kapat" butonu.
                     GestureDetector(
                       behavior: HitTestBehavior.opaque,
                       onTap: () {},
@@ -167,6 +188,9 @@ class V2DocumentViewer extends StatelessWidget {
     );
   }
 
+  // --- BÖLÜM: ORANSAL KÂĞIT İÇERİĞİ VE TAŞMASIZ METİN ÖLÇEKLEME ---
+
+  /// 9:16 kâğıt görseli üzerine oransal iç boşluk, TextScaler.noScaling ve FittedBox ile taşmasız metin basar.
   Widget _buildDocumentCard(BuildContext context) {
     return Container(
       decoration: BoxDecoration(
@@ -196,6 +220,7 @@ class V2DocumentViewer extends StatelessWidget {
                 ? EdgeInsets.fromLTRB(w * 0.15, h * 0.19, w * 0.16, h * 0.19)
                 : EdgeInsets.fromLTRB(w * 0.18, h * 0.215, w * 0.18, h * 0.215);
 
+            // İç metin genişliği ve kart yüksekliğine göre oransal yazı boyutları.
             final double innerWidth =
                 (w - contentPadding.left - contentPadding.right).clamp(
                   80.0,
@@ -209,6 +234,7 @@ class V2DocumentViewer extends StatelessWidget {
             return Stack(
               fit: StackFit.expand,
               children: [
+                // 9:16 oranlı kutuda kırpma olmadan çizilen antika kâğıt / kitap sayfası dokusu.
                 Positioned.fill(
                   child: Image.asset(
                     bgImagePath,
@@ -220,6 +246,7 @@ class V2DocumentViewer extends StatelessWidget {
                     },
                   ),
                 ),
+                // Kâğıt üzerindeki koyu mürekkep kontrastını dengeleyen hafif sıcak katman.
                 const Positioned.fill(
                   child: IgnorePointer(
                     child: ColoredBox(
@@ -227,6 +254,7 @@ class V2DocumentViewer extends StatelessWidget {
                     ),
                   ),
                 ),
+                // Sistem yazı ölçeğinden bağımsız ve FittedBox ile kâğıt sınırlarına sığan metin bloğu.
                 Positioned.fill(
                   child: Padding(
                     padding: contentPadding,
@@ -243,6 +271,7 @@ class V2DocumentViewer extends StatelessWidget {
                             mainAxisSize: MainAxisSize.min,
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
+                              // Belge başlığı.
                               Text(
                                 title,
                                 textAlign: TextAlign.center,
@@ -256,6 +285,7 @@ class V2DocumentViewer extends StatelessWidget {
                                 ),
                               ),
                               SizedBox(height: h * 0.014),
+                              // Başlık ile gövde metni arasındaki ince mürekkep çizgisi.
                               Center(
                                 child: Container(
                                   width: dividerWidth,
@@ -269,6 +299,7 @@ class V2DocumentViewer extends StatelessWidget {
                                 ),
                               ),
                               SizedBox(height: h * 0.02),
+                              // Belgenin ana gövde metni.
                               Text(
                                 body,
                                 style: TextStyle(
@@ -278,6 +309,7 @@ class V2DocumentViewer extends StatelessWidget {
                                   color: _inkColor,
                                 ),
                               ),
+                              // Kitap sayfasında bulunan, hafif eğik kurşun kalem kenar notu.
                               if (marginNote != null &&
                                   marginNote!.isNotEmpty) ...[
                                 SizedBox(height: h * 0.028),
@@ -343,6 +375,7 @@ class V2DocumentViewer extends StatelessWidget {
     );
   }
 
+  /// Kâğıt veya kitap görseli yüklenemediğinde parşömen gradyanlı yedek arka plan üretir.
   Widget _buildParchmentFallback() {
     return DecoratedBox(
       decoration: const BoxDecoration(

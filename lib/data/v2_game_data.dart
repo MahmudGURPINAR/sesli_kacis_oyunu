@@ -23,6 +23,9 @@
 ///   ikisinin id'si de 'hs_lamp' olduğu için ekran kodu değişmeden çalışır.
 library;
 
+// --- BÖLÜM: VERİ MODELLERİ (ENVANTER EŞYASI, ORANSAL HITBOX VE DUVAR) ---
+
+/// Envanterde taşınabilen eşya modeli (ör. pirinç anahtar, demir anahtar).
 class V2Item {
   final String id;
   final String name;
@@ -37,6 +40,7 @@ class V2Item {
   });
 }
 
+/// 9:16 sahne üzerinde 0.0–1.0 arası oransal koordinatlarla tanımlanan etkileşimli nesne kutusu.
 class V2Hotspot {
   final String id;
   final String name;
@@ -57,6 +61,7 @@ class V2Hotspot {
   });
 }
 
+/// Odanın dört bölümünden her birini temsil eden duvar modeli.
 class V2Wall {
   final String id;
   final String name;
@@ -68,7 +73,7 @@ class V2Wall {
   /// (masa, dolap, tablo, kapı). Bu alana dokununca yakın çekime girilir.
   final V2Hotspot? wallHotspot;
 
-  /// V2 görseli yüklenemezse gösterilecek V1 görseli.
+  /// Ana duvar görseli yüklenemezse gösterilecek yedek görsel yolu.
   final String fallbackImagePath;
 
   const V2Wall({
@@ -81,17 +86,19 @@ class V2Wall {
     this.fallbackImagePath = 'assets/images/room_bg.png',
   });
 
-  /// V2TempData.V2WallModel ile uyumluluk için.
+  /// Duvar görsel yoluna kısa erişim sağlayan özellik.
   String get v2ImagePath => wallImagePath;
 
-  /// V2TempData.V2WallModel ile uyumluluk için.
+  /// Görme engelli duvar betimlemesine kısa erişim sağlayan özellik.
   String get blindDescription => blindWallDescription;
 }
 
+// --- BÖLÜM: OYUN SABİTLERİ, METİNLER, 4 DUVAR HARİTASI VE DURUM YARDIMCILARI ---
+
+/// 4 duvarlı kaçış odası için tüm sabit kimlikleri, ses/görsel yollarını, metinleri ve
+/// duruma bağlı yardımcı metodları barındıran merkezi veri sınıfı.
 class V2GameData {
-  // ---------------------------------------------------------------------------
-  // Sabit ID'ler
-  // ---------------------------------------------------------------------------
+  // --- BÖLÜM: SABİT KİMLİKLER (DUVAR, EŞYA, İLERLEME BAYRAKLARI VE KASA ŞİFRESİ) ---
   static const String wallDesk = 'wall_desk';
   static const String wallCabinet = 'wall_cabinet';
   static const String wallPainting = 'wall_painting';
@@ -125,9 +132,8 @@ class V2GameData {
 
   static const String safePasscode = '1894';
 
-  // ---------------------------------------------------------------------------
-  // Ses efektleri (AudioService.playEffect ile çalınır; assets/sounds/ altında)
-  // ---------------------------------------------------------------------------
+  // --- BÖLÜM: SES EFEKTİ VE GÖRSEL VARLIK YOLLARI ---
+  // Ses efektleri AudioService.playEffect ile assets/sounds/ altından çalınır.
   static const String sfxTap = 'tap.mp3';
   static const String sfxSuccess = 'success.mp3';
   static const String sfxError = 'error.mp3'; // yanlış şifre
@@ -172,9 +178,8 @@ class V2GameData {
   static const String homeBgPath = 'assets/images/room_bg.png';
   static const String victoryBgPath = 'assets/images/victory_bg.png';
 
-  // ---------------------------------------------------------------------------
-  // Açılış, hikaye ve zafer metinleri
-  // ---------------------------------------------------------------------------
+  // --- BÖLÜM: HİKÂYE, BELGE VE ETKİLEŞİM GERİ BİLDİRİM METİNLERİ ---
+  // Açılış, hikâye ve zafer metinleri.
   static const String gameTitle = 'Gece Yarısı Kütüphanesi';
 
   static const String homeBlindPrompt =
@@ -328,9 +333,7 @@ class V2GameData {
   static const String fbNothingLeft = 'Burada inceleyecek başka bir şey kalmadı.';
   static const String fbHintLoading = 'İpucu hazırlanıyor, lütfen bekle.';
 
-  // ---------------------------------------------------------------------------
-  // Envanter eşyaları
-  // ---------------------------------------------------------------------------
+  // --- BÖLÜM: ENVANTER EŞYALARI VE KİMLİK SORGUSU ---
   static const List<V2Item> items = [
     V2Item(
       id: itemBrassKey,
@@ -348,6 +351,7 @@ class V2GameData {
     ),
   ];
 
+  /// Verilen eşya kimliğine karşılık gelen V2Item modelini döner.
   static V2Item? getItemById(String id) {
     for (final item in items) {
       if (item.id == id) return item;
@@ -355,9 +359,8 @@ class V2GameData {
     return null;
   }
 
-  // ---------------------------------------------------------------------------
-  // Yakın çekim hotspotları (koordinatlar yakın çekim görsellerine göre)
-  // ---------------------------------------------------------------------------
+  // --- BÖLÜM: YAKIN ÇEKİM VE DUVAR HITBOX KOORDİNATLARI ---
+  // Yakın çekim hotspot koordinatları 0.0–1.0 oranında ilgili yakın çekim görseline göredir.
 
   /// desk_closeup / desk_lamp_lifted / desk_lamp_empty: mektup kağıdının gövdesi.
   /// Sağdaki mürekkep hokkası ve tüy kalem kutunun dışındadır.
@@ -520,9 +523,8 @@ class V2GameData {
     height: 0.64,
   );
 
-  // ---------------------------------------------------------------------------
-  // Odanın 4 bölümü (sırayla)
-  // ---------------------------------------------------------------------------
+  // --- BÖLÜM: 4 DUVAR HARİTASI VE DURUMA BAĞLI YARDIMCI METODLAR ---
+  // Odanın 4 bölümü 360 derece dönüş sırasına göre listelenir.
   static const List<V2Wall> walls = [
     V2Wall(
       id: wallDesk,
@@ -570,6 +572,7 @@ class V2GameData {
     ),
   ];
 
+  /// Verilen duvar kimliğine ait V2Wall tanımını döner.
   static V2Wall? getWallById(String id) {
     for (final wall in walls) {
       if (wall.id == id) return wall;
@@ -580,9 +583,7 @@ class V2GameData {
   /// Yakınlaştırma öncesi duvar görünümündeki ana nesne kutusu.
   static V2Hotspot? getWallHotspot(String wallId) => getWallById(wallId)?.wallHotspot;
 
-  // ---------------------------------------------------------------------------
-  // Duruma göre yardımcılar (V2TempData ile aynı imzalar)
-  // ---------------------------------------------------------------------------
+  /// Aktif bayraklara göre görme engelli modda okunacak güncel duvar betimlemesini döner.
   static String getWallBlindDescription(String wallId, Set<String> flags) {
     switch (wallId) {
       case wallDesk:
@@ -622,6 +623,7 @@ class V2GameData {
     }
   }
 
+  /// Mevcut ilerleme bayraklarına göre duvarın güncel yakın çekim görsel yolunu döner.
   static String getCloseupImagePath(String wallId, Set<String> flags) {
     switch (wallId) {
       case wallDesk:
@@ -643,6 +645,7 @@ class V2GameData {
     }
   }
 
+  /// Yedek önizleme ekranlarında gösterilecek kısa yakın çekim durum etiketini döner.
   static String getCloseupStateLabel(String wallId, Set<String> flags) {
     switch (wallId) {
       case wallDesk:
@@ -665,6 +668,7 @@ class V2GameData {
     }
   }
 
+  /// Mevcut ilerleme bayraklarına göre duvarda etkileşime açık olan alt nesne kutularını döner.
   static List<V2Hotspot> getActiveHotspots(String wallId, Set<String> flags) {
     switch (wallId) {
       case wallDesk:
@@ -694,9 +698,8 @@ class V2GameData {
     }
   }
 
-  // ---------------------------------------------------------------------------
-  // Gemini V2 ipucu bağlamı (yalnızca yapay zekâ için, oyuncuya gösterilmez)
-  // ---------------------------------------------------------------------------
+  // --- BÖLÜM: YAPAY ZEKÂ İPUCU SENARYO BAĞLAMI ---
+  // Yalnızca GeminiService tarafından kullanılır, oyuncuya doğrudan gösterilmez.
   static const String fullScenarioForAI =
       'Oyunun adı Gece Yarısı Kütüphanesi. Oyuncu eski bir şehir kütüphanesinde '
       'uyuyakalmış, gece yarısı uyanmış ve ağır meşe kapı kilitli. Oda dört bölümden '
