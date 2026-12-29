@@ -1,19 +1,11 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'screens/home_screen.dart';
 
-// --- BÖLÜM: UYGULAMA GİRİŞ NOKTASI VE ORTAM YAPILANDIRMASI ---
+// --- BÖLÜM: UYGULAMA GİRİŞ NOKTASI ---
 
-/// Uygulamayı başlatır; Flutter bağlamını hazırlar ve API anahtarı için .env dosyasını yükler.
-Future<void> main() async {
-  // Asenkron başlatma işlemleri öncesinde Flutter motor bağlamını hazırlar.
+/// Uygulamayı başlatır ve Flutter motor bağlamını hazırlar.
+void main() {
   WidgetsFlutterBinding.ensureInitialized();
-  try {
-    // Gemini API anahtarını barındıran .env dosyasını belleğe yükler.
-    await dotenv.load(fileName: '.env');
-  } catch (_) {
-    // .env dosyası eksik veya boş olsa bile uygulamanın açılmaya devam etmesini sağlar.
-  }
   runApp(const MyApp());
 }
 

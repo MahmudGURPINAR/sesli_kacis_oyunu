@@ -38,7 +38,6 @@ dependencies:
   flutter_tts: ^4.2.5
   audioplayers: ^6.8.1
   http: ^1.6.0
-  flutter_dotenv: ^6.0.2
 
 dev_dependencies:
   flutter_test:
@@ -66,7 +65,6 @@ flutter:
     - assets/images/v2/
     - assets/voice/
     - assets/sounds/
-    - .env
 
   # To add assets to your application, add an assets section, like this:
   # assets:

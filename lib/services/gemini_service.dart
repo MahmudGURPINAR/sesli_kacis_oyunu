@@ -3,13 +3,17 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:http/http.dart' as http;
 
 import '../data/game_data.dart';
 import '../data/v2_game_data.dart';
 
 // --- BÖLÜM: GEMİNİ REST API YAPILANDIRMASI VE HATA MESAJLARI ---
+
+const String _apiKey = String.fromEnvironment(
+  'GEMINI_API_KEY',
+  defaultValue: '',
+);
 
 /// Gemini REST API ile oyuna özel, sesli okunmaya uygun ipucu üreten servis.
 class GeminiService {
@@ -34,6 +38,10 @@ class GeminiService {
 
   static const String _genericErrorMessage =
       'İpucu şu an oluşturulamadı, lütfen birkaç saniye sonra tekrar dene.';
+
+  static const String _unconfiguredHintMessage =
+      'Kütüphanenin rehberi bu sürümde çevrimdışı olduğu için canlı ipucu verilemiyor. '
+      'Odadaki nesneleri ve notları dikkatlice yeniden inceleyerek yolunu bulabilirsin.';
 
   // --- BÖLÜM: V1 İPUCU AKIŞI (GERİYE DÖNÜK UYUMLULUK) ---
 
@@ -347,19 +355,21 @@ class GeminiService {
 
   // --- BÖLÜM: HTTP POST İSTEĞİ, ZAMAN AŞIMI, YENİDEN DENEME VE HATA YÖNETİMİ ---
 
-  /// .env dosyasından API anahtarını okur, JSON gövdesini Gemini REST API'ye gönderir;
+  /// Derleme zamanında verilen API anahtarını doğrular ve JSON gövdesini Gemini REST API'ye gönderir;
   /// 10 sn zaman aşımı, HTTP 503/429 için 1 kez yeniden deneme ve ayrıştırılmış hata yönetimi uygular.
   Future<String> _requestHint({
     required String systemPrompt,
     required String userPrompt,
   }) async {
+    final String apiKey = _apiKey.trim();
+    if (apiKey.isEmpty) {
+      debugPrint(
+        'GeminiService: GEMINI_API_KEY tanımlı değil; çevrimdışı ipucu mesajı dönülüyor.',
+      );
+      return _unconfiguredHintMessage;
+    }
+
     try {
-      // .env içinden Gemini API anahtarını okur; eksikse ağ isteği atmadan hata döner.
-      final String? apiKey = dotenv.env['GEMINI_API_KEY'];
-      if (apiKey == null || apiKey.trim().isEmpty) {
-        debugPrint('GeminiService: GEMINI_API_KEY bulunamadı (.env kontrol et).');
-        return _errorMessage;
-      }
 
       // Standart Gemini generateContent JSON istek gövdesini oluşturur.
       final body = jsonEncode({
@@ -390,7 +400,7 @@ class GeminiService {
               Uri.parse(_endpoint),
               headers: {
                 'Content-Type': 'application/json',
-                'x-goog-api-key': apiKey.trim(),
+                'x-goog-api-key': apiKey,
               },
               body: body,
             )
